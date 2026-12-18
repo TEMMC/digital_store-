@@ -84,6 +84,7 @@ Set these environment variables in the Flask hosting platform:
 | `GOOGLE_REFRESH_TOKEN` | Refresh token authorized by the central account |
 | `MT_CLOUD_ENCRYPTION_KEY` | Fernet key generated above |
 | `SECRET_KEY` | A separate long random Flask session secret |
+| `SESSION_COOKIE_SECURE` | Set to `true` when the site is served over HTTPS |
 
 Do not use a service-account key for a personal Gmail Drive. This integration
 uses OAuth authorization by the central account.
