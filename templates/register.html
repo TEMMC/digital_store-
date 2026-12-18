@@ -3,175 +3,56 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
-<title>Register - METMC</title>
-
+<title>Create Account - METMC Digital Store</title>
 <style>
-
-*{
-    margin:0;
-    padding:0;
-    box-sizing:border-box;
-    font-family:Arial, sans-serif;
-}
-
-body{
-    background:#0f172a;
-    color:white;
-    display:flex;
-    justify-content:center;
-    align-items:center;
-    min-height:100vh;
-    padding:20px;
-}
-
-/* CARD */
-.box{
-    background:#111827;
-    padding:30px;
-    border-radius:15px;
-    width:100%;
-    max-width:380px;
-    border:1px solid #1e293b;
-    box-shadow:0 10px 30px rgba(0,0,0,0.4);
-}
-
-/* TITLE */
-h2{
-    text-align:center;
-    margin-bottom:20px;
-    color:#38bdf8;
-}
-
-/* INPUTS */
-input, select{
-    width:100%;
-    padding:12px;
-    margin:8px 0;
-    border-radius:8px;
-    border:none;
-    background:#1e293b;
-    color:white;
-    outline:none;
-}
-
-input:focus, select:focus{
-    border:1px solid #38bdf8;
-}
-
-/* BUTTON */
-button{
-    width:100%;
-    padding:12px;
-    background:#22c55e;
-    border:none;
-    border-radius:8px;
-    font-weight:bold;
-    cursor:pointer;
-    margin-top:10px;
-    color:black;
-}
-
-button:hover{
-    opacity:0.9;
-}
-
-/* LINK */
-a{
-    display:block;
-    text-align:center;
-    margin-top:12px;
-    color:#38bdf8;
-    text-decoration:none;
-}
-
-a:hover{
-    text-decoration:underline;
-}
-
-/* FLASH MESSAGE */
-.flash{
-    background:#22c55e;
-    color:black;
-    padding:10px;
-    border-radius:8px;
-    margin-bottom:10px;
-    text-align:center;
-    font-size:14px;
-}
-
-/* SMALL TEXT */
-small{
-    color:#94a3b8;
-    display:block;
-    text-align:center;
-    margin-top:10px;
-}
-
-/* HINT */
-.hint{
-    font-size:12px;
-    color:#94a3b8;
-    margin-top:-5px;
-    margin-bottom:5px;
-}
-
-label{
-    font-size:13px;
-    color:#cbd5e1;
-    display:block;
-    margin-top:8px;
-}
-
+*{box-sizing:border-box;margin:0;padding:0;font-family:Arial,sans-serif}
+body{background:#0f172a;color:#fff;display:flex;justify-content:center;align-items:center;min-height:100vh;padding:20px}
+.box{background:#111827;padding:30px;border-radius:15px;width:100%;max-width:420px;border:1px solid #1e293b;box-shadow:0 10px 30px rgba(0,0,0,.4)}
+h2{text-align:center;margin-bottom:20px;color:#38bdf8}
+input,select{width:100%;padding:12px;margin:8px 0;border-radius:8px;border:1px solid #334155;background:#1e293b;color:white;outline:none}
+input:focus,select:focus{border-color:#38bdf8}
+label{font-size:13px;color:#cbd5e1;display:block;margin-top:9px}
+button{width:100%;padding:12px;background:#22c55e;border:0;border-radius:8px;font-weight:bold;cursor:pointer;margin-top:14px;color:#06120a}
+a{color:#38bdf8;text-decoration:none}
+a:hover{text-decoration:underline}
+small{color:#94a3b8;display:block;text-align:center;margin-top:12px}
+.flash{background:#22c55e;color:#06120a;padding:10px;border-radius:8px;margin-bottom:10px;text-align:center;font-size:14px}
+.hint{font-size:12px;color:#94a3b8;margin:2px 0 8px}
+.consent{display:flex;gap:10px;align-items:flex-start;margin-top:15px;color:#cbd5e1;font-size:12px;line-height:1.5}
+.consent input{width:auto;margin:2px 0;flex:0 0 auto}
 </style>
 </head>
-
 <body>
-
 <div class="box">
-
-<h2>🚀 Create Account</h2>
-
-<!-- FLASH MESSAGES -->
+<h2>Create MT Digital Store Account</h2>
 {% with messages = get_flashed_messages() %}
-{% if messages %}
-    {% for message in messages %}
-        <div class="flash">{{ message }}</div>
-    {% endfor %}
-{% endif %}
+{% if messages %}{% for message in messages %}<div class="flash">{{ message }}</div>{% endfor %}{% endif %}
 {% endwith %}
-
 <form method="POST">
-
-    <label>Username</label>
-    <input name="username" placeholder="Enter username" required autofocus>
-
-    <label>Email</label>
-    <input name="email" type="email" placeholder="Enter email" required>
-
-    <label>Phone Number</label>
-    <input name="phone" placeholder="Enter phone number">
-
-    <label>Password</label>
-    <input name="password" type="password" placeholder="Enter password" required>
-
-    <div class="hint">Password should be at least 4 characters</div>
-
-    <label>Role</label>
-    <select name="role">
-        <option value="buyer">Buyer</option>
-        <option value="seller">Seller</option>
-    </select>
-
-    <button type="submit">Create Account</button>
-
+<label>Username</label>
+<input name="username" placeholder="Choose a username" autocomplete="username" required autofocus>
+<label>Email address</label>
+<input name="email" type="email" placeholder="you@example.com" autocomplete="email" required>
+<label>Phone number (optional)</label>
+<input name="phone" type="tel" placeholder="Phone number" autocomplete="tel">
+<label>Date of birth (optional)</label>
+<input name="date_of_birth" type="date" autocomplete="bday">
+<label>Password</label>
+<input name="password" type="password" placeholder="At least 12 characters" autocomplete="new-password" minlength="12" required>
+<div class="hint">Use a unique password of at least 12 characters.</div>
+<label>Account type</label>
+<select name="role">
+<option value="buyer">Buyer</option>
+<option value="seller">Seller</option>
+</select>
+<label class="consent">
+<input type="checkbox" name="cloud_backup_consent">
+<span>Enable encrypted MT Cloud account backup. I understand that account profile data and a password hash (never my readable password) may be stored with the cloud provider described in the <a href="/privacy" target="_blank" rel="noopener">Privacy Notice</a>. I can leave this unchecked.</span>
+</label>
+<button type="submit">Create Account</button>
 </form>
-
-<a href="/login">Already have an account? Login</a>
-
+<a href="/login" style="display:block;text-align:center;margin-top:14px">Already have an account? Login</a>
 <small>METMC Digital Store</small>
-
 </div>
-
 </body>
 </html>
