@@ -706,6 +706,42 @@ with app.app_context():
             ))
 
 
+@app.route("/mt-cloud", methods=["GET", "POST"])
+def mt_cloud_settings():
+    if "user" not in session:
+        return redirect("/login")
+
+    user = User.query.get(session.get("user_id"))
+    if user is None:
+        session.clear()
+        return redirect("/login")
+
+    if request.method == "POST":
+        user.cloud_backup_consent = request.form.get("enabled") == "on"
+        db.session.commit()
+
+        if mt_cloud_is_configured():
+            try:
+                result = backup_users_to_drive(User.query.order_by(User.id).all())
+                if result.get("status") == "ok":
+                    flash("MT Cloud preferences saved and the encrypted backup was updated.")
+                else:
+                    flash("MT Cloud preferences saved. Backup is waiting for server configuration.")
+            except Exception:
+                app.logger.warning("MT Cloud backup update failed after consent change")
+                flash("MT Cloud preferences saved locally; cloud update is pending.")
+        else:
+            flash("MT Cloud preferences saved. Cloud backup will start after server configuration.")
+
+        return redirect("/mt-cloud")
+
+    return render_template(
+        "cloud_settings.html",
+        user=user,
+        cloud_configured=mt_cloud_is_configured(),
+    )
+
+
 @app.route("/privacy")
 def privacy_notice():
     return render_template("privacy.html")
