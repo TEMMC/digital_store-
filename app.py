@@ -31,9 +31,13 @@ from mt_cloud import (
 
 app = Flask(__name__)
 
-app.secret_key = os.getenv(
-"SECRET_KEY",
-"change-this-secret-key"
+# Never ship a predictable Flask signing key. Production deployments must
+# set SECRET_KEY in the hosting platform's secret/environment settings.
+app.secret_key = os.getenv("SECRET_KEY") or os.urandom(32)
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.config["SESSION_COOKIE_SECURE"] = (
+    os.getenv("SESSION_COOKIE_SECURE", "false").lower() == "true"
 )
 
 #Allow large uploads (up to 10GB)
