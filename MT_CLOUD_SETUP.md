@@ -106,8 +106,9 @@ flask --app app mt-cloud-backup
 ```
 
 The command uploads one encrypted snapshot containing only users who opted in
-to MT Cloud. New opted-in registrations trigger a backup, and successful
-logins retry a pending backup.
+to MT Cloud. New opted-in registrations and changes to cloud-backup consent
+trigger an update. Schedule regular backups in the hosting platform; avoid
+running full snapshots on every login.
 
 ## 7. Recovery
 
