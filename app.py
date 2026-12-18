@@ -532,12 +532,6 @@ def login():
             session["role"] = user.role
             session["user_id"] = user.id
 
-            if mt_cloud_is_configured():
-                try:
-                    backup_users_to_drive(User.query.all())
-                except Exception:
-                    app.logger.warning("MT Cloud backup retry failed after login")
-
             flash("Login successful")
 
             return redirect("/")
