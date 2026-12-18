@@ -10,10 +10,18 @@ check_password_hash
 
 from supabase import create_client
 
-from datetime import datetime
+from datetime import datetime, date
 
 import os
 import uuid
+import click
+from sqlalchemy import inspect, text
+
+from mt_cloud import (
+    backup_users_to_drive,
+    download_backup_from_drive,
+    is_configured as mt_cloud_is_configured,
+)
 
 #=====================
 
@@ -248,6 +256,8 @@ class User(db.Model):
     profile_image = db.Column(db.String(500))
     verified = db.Column(db.Integer, default=0)
 
+    date_of_birth = db.Column(db.Date, nullable=True)
+    cloud_backup_consent = db.Column(db.Boolean, nullable=False, default=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
 
@@ -374,6 +384,9 @@ def register():
             ""
         )
 
+        dob_value = request.form.get("date_of_birth", "").strip()
+        cloud_backup_consent = request.form.get("cloud_backup_consent") == "on"
+
         role = request.form.get(
             "role",
             "buyer"
@@ -387,9 +400,19 @@ def register():
             flash("Please fill all required fields")
             return redirect("/register")
 
-        if len(password) < 4:
-            flash("Password must be at least 4 characters")
+        if len(password) < 12:
+            flash("Password must be at least 12 characters")
             return redirect("/register")
+
+        date_of_birth = None
+        if dob_value:
+            try:
+                date_of_birth = date.fromisoformat(dob_value)
+                if date_of_birth > date.today():
+                    raise ValueError("Date of birth cannot be in the future")
+            except ValueError:
+                flash("Please enter a valid date of birth")
+                return redirect("/register")
 
         # =====================
         # CHECK DUPLICATES
@@ -421,18 +444,29 @@ def register():
                 username=username,
                 email=email,
                 phone=phone,
-                password=generate_password_hash(
-                    password
-                ),
-                role=role
+                password=generate_password_hash(password),
+                role=role,
+                date_of_birth=date_of_birth,
+                cloud_backup_consent=cloud_backup_consent,
             )
 
             db.session.add(user)
             db.session.commit()
 
-            flash(
-                "Account created successfully"
-            )
+            if cloud_backup_consent and mt_cloud_is_configured():
+                try:
+                    backup_result = backup_users_to_drive(User.query.all())
+                    if backup_result.get("status") == "ok":
+                        flash("Account created. Your encrypted MT Cloud backup is up to date.")
+                    else:
+                        flash("Account created. MT Cloud backup is waiting for server configuration.")
+                except Exception:
+                    app.logger.warning("MT Cloud backup failed after registration")
+                    flash("Account created. Your MT Cloud backup is pending; please try again later.")
+            elif cloud_backup_consent:
+                flash("Account created. MT Cloud backup will start when the service is configured.")
+            else:
+                flash("Account created successfully. Cloud backup was not enabled.")
 
             return redirect("/login")
 
@@ -493,6 +527,12 @@ def login():
             session["user"] = user.username
             session["role"] = user.role
             session["user_id"] = user.id
+
+            if mt_cloud_is_configured():
+                try:
+                    backup_users_to_drive(User.query.all())
+                except Exception:
+                    app.logger.warning("MT Cloud backup retry failed after login")
 
             flash("Login successful")
 
@@ -644,13 +684,106 @@ def delete(product_id):
     return redirect("/")
 
 #=====================
-
-#INIT DATABASE
-
+# INIT DATABASE AND SAFE SCHEMA UPGRADE
 #=====================
 
 with app.app_context():
-       db.create_all()
+    db.create_all()
+    user_columns = {
+        column["name"]
+        for column in inspect(db.engine).get_columns(User.__tablename__)
+    }
+    quoted_user_table = db.engine.dialect.identifier_preparer.quote(User.__tablename__)
+    with db.engine.begin() as connection:
+        if "date_of_birth" not in user_columns:
+            connection.execute(text(
+                f"ALTER TABLE {quoted_user_table} ADD COLUMN date_of_birth DATE"
+            ))
+        if "cloud_backup_consent" not in user_columns:
+            connection.execute(text(
+                f"ALTER TABLE {quoted_user_table} "
+                "ADD COLUMN cloud_backup_consent BOOLEAN NOT NULL DEFAULT FALSE"
+            ))
+
+
+@app.route("/privacy")
+def privacy_notice():
+    return render_template("privacy.html")
+
+
+@app.cli.command("mt-cloud-backup")
+def mt_cloud_backup_command():
+    """Create and upload an encrypted snapshot of consenting accounts."""
+    if not mt_cloud_is_configured():
+        raise click.ClickException(
+            "MT Cloud is not configured. Set the four server-side MT Cloud secrets first."
+        )
+    try:
+        result = backup_users_to_drive(User.query.order_by(User.id).all())
+    except Exception as exc:
+        app.logger.error("MT Cloud backup command failed: %s", type(exc).__name__)
+        raise click.ClickException("MT Cloud backup failed; check server logs.") from exc
+    click.echo(
+        f"MT Cloud backup complete: {result.get('users_backed_up', 0)} consented accounts."
+    )
+
+
+@app.cli.command("mt-cloud-restore")
+@click.option("--apply", "apply_changes", is_flag=True,
+              help="Actually import missing accounts. Without this flag, performs a dry run.")
+def mt_cloud_restore_command(apply_changes):
+    """Recover missing accounts from the encrypted central Drive snapshot."""
+    if not mt_cloud_is_configured():
+        raise click.ClickException("MT Cloud is not configured.")
+    try:
+        payload = download_backup_from_drive()
+    except Exception as exc:
+        app.logger.error("MT Cloud restore read failed: %s", type(exc).__name__)
+        raise click.ClickException("Could not read the MT Cloud backup.") from exc
+
+    pending = []
+    for record in payload["users"]:
+        username = (record.get("username") or "").strip()
+        email = (record.get("email") or "").strip()
+        password_hash = record.get("password_hash") or ""
+        if not username or not email or not password_hash:
+            continue
+        exists = User.query.filter(
+            (User.username == username) | (User.email == email)
+        ).first()
+        if not exists:
+            pending.append(record)
+
+    click.echo(f"Recovery preview: {len(pending)} missing accounts can be restored.")
+    if not apply_changes:
+        click.echo("Dry run only. Re-run with --apply to import these accounts.")
+        return
+
+    restored = 0
+    for record in pending:
+        dob = date.fromisoformat(record["date_of_birth"]) if record.get("date_of_birth") else None
+        created = datetime.fromisoformat(record["created_at"]) if record.get("created_at") else datetime.utcnow()
+        db.session.add(User(
+            username=record["username"],
+            email=record["email"],
+            phone=record.get("phone"),
+            password=record["password_hash"],
+            role=record.get("role") if record.get("role") in ("buyer", "seller") else "buyer",
+            bio=record.get("bio"),
+            country=record.get("country"),
+            profile_image=record.get("profile_image"),
+            verified=record.get("verified", 0),
+            date_of_birth=dob,
+            cloud_backup_consent=True,
+            created_at=created,
+        ))
+        restored += 1
+    try:
+        db.session.commit()
+    except Exception as exc:
+        db.session.rollback()
+        raise click.ClickException("Account recovery failed; no changes were committed.") from exc
+    click.echo(f"Restored {restored} accounts. Existing accounts were left unchanged.")
 
 # =====================
 # DEBUG ROUTES
