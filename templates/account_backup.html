@@ -6,6 +6,7 @@
   <p style="margin:10px 0"><strong>Server connection:</strong> {{ "Configured" if drive_configured else "Not configured yet" }}</p>
   <p style="margin:10px 0">Your password is never stored as readable text. The encrypted backup contains the existing password hash for account recovery; it is never returned to the app interface.</p>
   <form method="post">
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
     <label style="display:flex;gap:10px;align-items:center;margin:18px 0">
       <input type="checkbox" name="enabled" style="width:auto;margin:0" {% if backup_enabled %}checked{% endif %}>
       Enable encrypted Google Drive account backup
