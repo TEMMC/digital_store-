@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card" style="max-width:760px;margin:24px auto">
+  <h1>Google Drive account backup</h1>
+  <p style="margin:14px 0">Save an encrypted copy of your account profile in the private app-data area of the central Google Drive account. When you sign in, the app can restore your saved profile to this phone.</p>
+  <p style="margin:10px 0"><strong>Server connection:</strong> {{ "Configured" if drive_configured else "Not configured yet" }}</p>
+  <p style="margin:10px 0">Your password is never stored as readable text. The encrypted backup contains the existing password hash for account recovery; it is never returned to the app interface.</p>
+  <form method="post">
+    <label style="display:flex;gap:10px;align-items:center;margin:18px 0">
+      <input type="checkbox" name="enabled" style="width:auto;margin:0" {% if backup_enabled %}checked{% endif %}>
+      Enable encrypted Google Drive account backup
+    </label>
+    <button class="green-btn" type="submit">Save backup preference</button>
+  </form>
+  <p style="margin-top:18px;color:#94a3b8;font-size:13px">Provider: Google Drive. Backups are encrypted before upload and stored in the app's private appDataFolder. Turning backup off requests deletion of this account's saved copy.</p>
+</div>
+<script>
+(async function () {
+  try {
+    const response = await fetch("/api/account/restore", {credentials:"same-origin"});
+    if (!response.ok) return;
+    const result = await response.json();
+    if (result.status === "ok" && result.account) {
+      localStorage.setItem("mt-digital-store-restored-account", JSON.stringify(result.account));
+      localStorage.setItem("mt-digital-store-restored-at", result.restored_at || "");
+    }
+  } catch (_) {}
+})();
+</script>
+{% endblock %}
