@@ -15,17 +15,5 @@
   </form>
   <p style="margin-top:18px;color:#94a3b8;font-size:13px">Provider: Google Drive. Backups are encrypted before upload and stored in the app's private appDataFolder. Turning backup off requests deletion of this account's saved copy.</p>
 </div>
-<script>
-(async function () {
-  try {
-    const response = await fetch("/api/account/restore", {credentials:"same-origin"});
-    if (!response.ok) return;
-    const result = await response.json();
-    if (result.status === "ok" && result.account) {
-      localStorage.setItem("mt-digital-store-restored-account", JSON.stringify(result.account));
-      localStorage.setItem("mt-digital-store-restored-at", result.restored_at || "");
-    }
-  } catch (_) {}
-})();
-</script>
+
 {% endblock %}
