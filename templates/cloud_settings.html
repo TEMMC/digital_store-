@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card" style="max-width:760px;margin:20px auto;line-height:1.7">
+  <h1 style="color:#38bdf8;margin-bottom:12px">MT Cloud settings</h1>
+  <p>Manage encrypted account backup for your METMC Digital Store profile.</p>
+  <p style="margin:12px 0"><strong>Cloud service:</strong>
+    {% if cloud_configured %}<span style="color:#22c55e">Configured</span>{% else %}<span style="color:#f59e0b">Waiting for server configuration</span>{% endif %}
+  </p>
+  <form method="POST">
+    <label style="display:flex;gap:10px;align-items:flex-start;margin:18px 0">
+      <input type="checkbox" name="enabled" style="width:auto;margin-top:5px" {% if user.cloud_backup_consent %}checked{% endif %}>
+      <span>Enable encrypted MT Cloud backup for my account. My profile and account recovery data, including my password hash but never my readable password, may be included in the encrypted backup.</span>
+    </label>
+    <button type="submit" class="blue-btn">Save MT Cloud settings</button>
+  </form>
+  <p style="margin-top:18px;color:#94a3b8;font-size:13px">The storage provider and data handling details are explained in the <a href="/privacy">Privacy Notice</a>. Turning backup off excludes your account from the next successful cloud snapshot.</p>
+</div>
+{% endblock %}

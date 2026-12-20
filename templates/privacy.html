@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card" style="max-width:850px;margin:20px auto;line-height:1.7">
+  <h1 style="color:#38bdf8;margin-bottom:16px">MT Digital Store Privacy Notice</h1>
+  <p>MT Digital Store uses MT Cloud to make encrypted account backups and support account recovery.</p>
+  <h2>What is backed up?</h2>
+  <p>If you opt in, the backup may contain your username, email address, phone number, profile details, optional date of birth, account role, account creation date and password hash. Your actual password is never included in the backup.</p>
+  <h2>Where is the backup stored?</h2>
+  <p>MT Cloud uses a central Google Drive account operated by the MT Digital Store administrator. Google Drive is the underlying storage provider. The application stores the backup in its private application-data area; it is not presented as a shared public folder.</p>
+  <h2>How is it protected?</h2>
+  <p>The backend encrypts the complete backup before uploading it. The encryption key and Google authorization credentials are kept in the server's secret configuration and must never be placed in the application source code or client app.</p>
+  <h2>Your choice and deletion</h2>
+  <p>Cloud backup is optional. You can use the store without opting in. To withdraw consent or request deletion of a cloud backup, contact the store administrator. A deletion request must also remove the relevant record from the next backup snapshot.</p>
+  <p style="color:#94a3b8;font-size:13px;margin-top:20px">Do not use MT Cloud as a substitute for a password manager. The initial release backs up account authentication hashes and profile data; it does not collect passwords for other websites.</p>
+  <a class="btn" href="/register">Back to registration</a>
+</div>
+{% endblock %}

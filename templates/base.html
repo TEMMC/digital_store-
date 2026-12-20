@@ -173,7 +173,8 @@ METMC Digital Store
 
 <span>
 👤 {{ session["user"] }}
-</span>{% if session.get("role") == "seller" %}
+</span>
+<a href="/mt-cloud">Account Backup</a>{% if session.get("role") == "seller" %}
 <a href="/add" class="btn">
 ➕ Upload Product
 </a>
