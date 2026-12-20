@@ -63,7 +63,7 @@ def _user_record(user):
         name = column.name
         if name in {"id", "username", "email", "phone", "password", "role",
                     "bio", "country", "profile_image", "verified",
-                    "date_of_birth", "created_at"}:
+                    "date_of_birth", "created_at", "password_hash"}:
             value = getattr(user, name, None)
             if hasattr(value, "isoformat"):
                 value = value.isoformat()
@@ -139,7 +139,10 @@ def register(app, db, User):
         username = session.get("user")
         if not username:
             return None
-        return User.query.filter_by(username=username).first()
+        if username:
+            return User.query.filter_by(username=username).first()
+        user_id = session.get("user_id")
+        return db.session.get(User, user_id) if user_id is not None else None
 
     @bp.route("/account-backup", methods=["GET", "POST"])
     def account_backup_settings():
