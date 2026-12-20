@@ -138,7 +138,9 @@ def register(app, db, User):
     def signed_in_user():
         username = session.get("user")
         if username:
-            return User.query.filter_by(username=username).first()
+            user = User.query.filter_by(username=username).first()
+            if user is not None:
+                return user
         user_id = session.get("user_id")
         return db.session.get(User, user_id) if user_id is not None else None
 
