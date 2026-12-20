@@ -20,6 +20,7 @@ from sqlalchemy import inspect, text
 from mt_cloud import (
     backup_users_to_drive,
     download_backup_from_drive,
+    account_backup_for_user,
     is_configured as mt_cloud_is_configured,
 )
 
@@ -738,6 +739,53 @@ def mt_cloud_settings():
         user=user,
         cloud_configured=mt_cloud_is_configured(),
     )
+
+
+
+
+@app.route("/api/account/restore", methods=["GET"])
+def restore_account_to_app():
+    """Restore only the signed-in user's consented profile to the app client."""
+    if "user_id" not in session:
+        return {"status": "unauthorized", "message": "Please sign in again."}, 401
+
+    user = db.session.get(User, session["user_id"])
+    if user is None or user.username != session.get("user"):
+        session.clear()
+        return {"status": "unauthorized", "message": "Please sign in again."}, 401
+
+    if not user.cloud_backup_consent:
+        return {
+            "status": "not_enabled",
+            "message": "Account backup is not enabled for this account."
+        }, 403
+
+    if not mt_cloud_is_configured():
+        return {
+            "status": "temporarily_unavailable",
+            "message": "Account restore is not configured on the server."
+        }, 503
+
+    try:
+        profile = account_backup_for_user(user.id)
+    except Exception as exc:
+        app.logger.warning("Account restore failed: %s", type(exc).__name__)
+        return {
+            "status": "temporarily_unavailable",
+            "message": "Your account backup could not be reached. Try again later."
+        }, 503
+
+    if profile is None:
+        return {
+            "status": "not_found",
+            "message": "No saved account backup was found for this account."
+        }, 404
+
+    return {
+        "status": "ok",
+        "restored_at": datetime.utcnow().isoformat() + "Z",
+        "account": profile,
+    }, 200
 
 
 @app.route("/privacy")
