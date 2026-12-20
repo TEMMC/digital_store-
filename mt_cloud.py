@@ -216,3 +216,23 @@ def download_backup_from_drive() -> dict:
     while not done:
         _, done = downloader.next_chunk()
     return decrypt_payload(output.getvalue())
+
+def account_backup_for_user(user_id: int) -> dict | None:
+    """Return one opted-in account record from Drive, never the full snapshot."""
+    payload = download_backup_from_drive()
+    for record in payload.get("users", []):
+        if record.get("id") == user_id and record.get("cloud_backup_consent"):
+            # Never send password hashes or internal backup metadata to a client.
+            return {
+                "username": record.get("username"),
+                "email": record.get("email"),
+                "phone": record.get("phone"),
+                "role": record.get("role"),
+                "bio": record.get("bio"),
+                "country": record.get("country"),
+                "profile_image": record.get("profile_image"),
+                "verified": bool(record.get("verified", 0)),
+                "date_of_birth": record.get("date_of_birth"),
+                "created_at": record.get("created_at"),
+            }
+    return None
