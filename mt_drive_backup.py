@@ -61,9 +61,9 @@ def _user_record(user):
     values = {}
     for column in user.__table__.columns:
         name = column.name
-        if name in {"id", "username", "email", "phone", "password", "role",
+        if name in {"username", "email", "phone", "role",
                     "bio", "country", "profile_image", "verified",
-                    "date_of_birth", "created_at", "password_hash"}:
+                    "date_of_birth", "created_at"}:
             value = getattr(user, name, None)
             if hasattr(value, "isoformat"):
                 value = value.isoformat()
@@ -210,4 +210,19 @@ def register(app, db, User):
         return jsonify({"status": "ok", "account": safe,
                         "restored_at": datetime.now(timezone.utc).isoformat()})
 
+    def backup_if_enabled(user):
+        """Refresh an opted-in user's encrypted Drive backup after sign-in/profile edits."""
+        if user is None or not _configured():
+            return False
+        pref = BackupPreference.query.filter_by(user_id=user.id, enabled=True).first()
+        if pref is None:
+            return False
+        try:
+            _upload(user)
+            return True
+        except Exception as exc:
+            current_app.logger.warning("Google Drive automatic backup failed: %s", type(exc).__name__)
+            return False
+
+    app.extensions["mt_drive_backup_sync"] = backup_if_enabled
     app.register_blueprint(bp)
