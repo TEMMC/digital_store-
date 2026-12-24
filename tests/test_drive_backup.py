@@ -1,6 +1,14 @@
+import os
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 from werkzeug.security import generate_password_hash, check_password_hash
+
+_TEST_TMP = tempfile.TemporaryDirectory()
+os.environ["DATABASE_URL"] = "sqlite:///" + str(Path(_TEST_TMP.name) / "drive-tests.db")
+os.environ["UPLOAD_FOLDER"] = str(Path(_TEST_TMP.name) / "uploads")
+os.environ["SECRET_KEY"] = "test-only-secret"
 
 import app as marketplace
 import mt_drive_backup as backup
