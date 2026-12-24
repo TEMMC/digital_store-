@@ -65,8 +65,15 @@ def _email_key(email):
     return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
 
 
-def _file_name(email):
-    return BACKUP_PREFIX + _email_key(email) + ".enc"
+def _lookup_key(identifier):
+    normalized = (identifier or "").strip().lower()
+    if not normalized or len(normalized) > 200:
+        raise ValueError("A valid account identifier is required")
+    return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+
+
+def _file_name(identifier):
+    return BACKUP_PREFIX + _lookup_key(identifier) + ".enc"
 
 
 def _user_record(user):
@@ -77,8 +84,9 @@ def _user_record(user):
             value = value.isoformat()
         account[name] = value
     return {
-        "schema": 2,
+        "schema": 3,
         "email_key": _email_key(user.email),
+        "lookup_keys": [_lookup_key(user.email), _lookup_key(user.username)],
         "saved_at": datetime.now(timezone.utc).isoformat(),
         "account": account,
         # This is a one-way password hash, encrypted before it ever reaches Drive.
@@ -86,8 +94,8 @@ def _user_record(user):
     }
 
 
-def _find_file(service, email):
-    name = _file_name(email)
+def _find_file(service, identifier):
+    name = _file_name(identifier)
     result = service.files().list(
         spaces="appDataFolder",
         q="name = '{}' and trashed = false".format(name),
@@ -104,20 +112,24 @@ def _upload(user):
     ).encode("utf-8")
     encrypted = _cipher().encrypt(payload)
     media = MediaIoBaseUpload(BytesIO(encrypted), mimetype="application/octet-stream", resumable=False)
-    existing = _find_file(service, user.email)
-    if existing:
-        service.files().update(fileId=existing["id"], media_body=media, fields="id").execute()
-    else:
-        service.files().create(
-            body={"name": _file_name(user.email), "parents": ["appDataFolder"]},
-            media_body=media, fields="id"
-        ).execute()
+    # Both email and username are valid login identifiers, so keep an
+    # independently addressable encrypted lookup file for each one.
+    for identifier in {user.email.strip().lower(), user.username.strip().lower()}:
+        existing = _find_file(service, identifier)
+        media = MediaIoBaseUpload(BytesIO(encrypted), mimetype="application/octet-stream", resumable=False)
+        if existing:
+            service.files().update(fileId=existing["id"], media_body=media, fields="id").execute()
+        else:
+            service.files().create(
+                body={"name": _file_name(identifier), "parents": ["appDataFolder"]},
+                media_body=media, fields="id"
+            ).execute()
 
 
-def _download(email):
+def _download(identifier):
     from googleapiclient.http import MediaIoBaseDownload
     service = _service()
-    existing = _find_file(service, email)
+    existing = _find_file(service, identifier)
     if not existing:
         return None
     output = BytesIO()
@@ -126,20 +138,26 @@ def _download(email):
     while not done:
         _, done = downloader.next_chunk()
     record = json.loads(_cipher().decrypt(output.getvalue()).decode("utf-8"))
-    if (record.get("schema") != 2 or
-            record.get("email_key") != _email_key(email)):
-        raise RuntimeError("Backup record validation failed")
     account = record.get("account") or {}
-    if (account.get("email") or "").strip().lower() != email.strip().lower():
+    lookup_keys = record.get("lookup_keys") or []
+    if record.get("schema") != 3 or _lookup_key(identifier) not in lookup_keys:
+        raise RuntimeError("Backup record validation failed")
+    normalized = identifier.strip().lower()
+    if normalized not in {
+        (account.get("email") or "").strip().lower(),
+        (account.get("username") or "").strip().lower(),
+    }:
         raise RuntimeError("Backup account identity mismatch")
+    if record.get("email_key") != _email_key(account.get("email")):
+        raise RuntimeError("Backup email validation failed")
     if not record.get("password_hash"):
         raise RuntimeError("Backup is missing its password verifier")
     return record
 
 
-def _delete(email):
+def _delete(identifier):
     service = _service()
-    existing = _find_file(service, email)
+    existing = _find_file(service, identifier)
     if existing:
         service.files().delete(fileId=existing["id"]).execute()
 
@@ -239,6 +257,8 @@ def register(app, db, User):
                 try:
                     if _configured():
                         _delete(user.email)
+                    if user.username.strip().lower() != user.email.strip().lower():
+                        _delete(user.username)
                     flash("Google Drive backup disabled and its saved copy deleted.")
                 except Exception as exc:
                     current_app.logger.warning("Google Drive backup deletion failed: %s", type(exc).__name__)
