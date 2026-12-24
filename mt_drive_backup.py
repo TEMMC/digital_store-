@@ -60,7 +60,7 @@ def _service():
 
 def _email_key(email):
     normalized = (email or "").strip().lower()
-    if not normalized or len(normalized) > 200 or not re.match(r"^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", normalized):
+    if not normalized or len(normalized) > 200 or not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", normalized):
         raise ValueError("A valid account email is required")
     return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
 
