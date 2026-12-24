@@ -1,22 +1,30 @@
-"""Encrypted per-account backup in the central Google Drive appDataFolder.
+"""Encrypted account backup in the central MT Google Drive account.
 
-OAuth credentials and the encryption key are server-only environment variables.
-No Google secrets are embedded in the Android APK.
+The central Google account is authorized by server-only OAuth credentials. Each
+marketplace account is stored as a separate Fernet-encrypted file in appDataFolder.
+Password hashes are included only inside that encrypted server-side payload so an
+account can be recovered on a fresh marketplace database; hashes are never returned
+to Android/WebView clients.
 """
 from __future__ import annotations
 
 import hashlib
 import json
 import os
+import re
 from datetime import datetime, timezone
 from io import BytesIO
 
 from flask import Blueprint, current_app, flash, jsonify, redirect, render_template, request, session, url_for
+from werkzeug.security import check_password_hash
 
 bp = Blueprint("google_drive_backup", __name__)
-
 BACKUP_PREFIX = "mt-digital-store-account-"
 SCOPES = ["https://www.googleapis.com/auth/drive.appdata"]
+ACCOUNT_FIELDS = (
+    "username", "email", "phone", "role", "bio", "country",
+    "profile_image", "verified", "created_at",
+)
 
 
 def _configured():
@@ -50,30 +58,36 @@ def _service():
     return build("drive", "v3", credentials=credentials, cache_discovery=False)
 
 
-def _file_name(user_id):
-    digest = hashlib.sha256(str(user_id).encode("utf-8")).hexdigest()
-    return BACKUP_PREFIX + digest + ".enc"
+def _email_key(email):
+    normalized = (email or "").strip().lower()
+    if not normalized or len(normalized) > 200 or not re.match(r"^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", normalized):
+        raise ValueError("A valid account email is required")
+    return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+
+
+def _file_name(email):
+    return BACKUP_PREFIX + _email_key(email) + ".enc"
 
 
 def _user_record(user):
-    # Keep all account data encrypted at rest; only safe profile fields are
-    # ever returned to a signed-in client. Passwords are already hashes.
-    values = {}
-    for column in user.__table__.columns:
-        name = column.name
-        if name in {"username", "email", "phone", "role",
-                    "bio", "country", "profile_image", "verified",
-                    "date_of_birth", "created_at"}:
-            value = getattr(user, name, None)
-            if hasattr(value, "isoformat"):
-                value = value.isoformat()
-            values[name] = value
-    return {"schema": 1, "user_id": user.id, "saved_at": datetime.now(timezone.utc).isoformat(),
-            "account": values}
+    account = {}
+    for name in ACCOUNT_FIELDS:
+        value = getattr(user, name, None)
+        if hasattr(value, "isoformat"):
+            value = value.isoformat()
+        account[name] = value
+    return {
+        "schema": 2,
+        "email_key": _email_key(user.email),
+        "saved_at": datetime.now(timezone.utc).isoformat(),
+        "account": account,
+        # This is a one-way password hash, encrypted before it ever reaches Drive.
+        "password_hash": user.password,
+    }
 
 
-def _find_file(service, user_id):
-    name = _file_name(user_id)
+def _find_file(service, email):
+    name = _file_name(email)
     result = service.files().list(
         spaces="appDataFolder",
         q="name = '{}' and trashed = false".format(name),
@@ -85,24 +99,25 @@ def _find_file(service, user_id):
 def _upload(user):
     from googleapiclient.http import MediaIoBaseUpload
     service = _service()
-    encrypted = _cipher().encrypt(json.dumps(
+    payload = json.dumps(
         _user_record(user), ensure_ascii=False, separators=(",", ":")
-    ).encode("utf-8"))
+    ).encode("utf-8")
+    encrypted = _cipher().encrypt(payload)
     media = MediaIoBaseUpload(BytesIO(encrypted), mimetype="application/octet-stream", resumable=False)
-    existing = _find_file(service, user.id)
+    existing = _find_file(service, user.email)
     if existing:
         service.files().update(fileId=existing["id"], media_body=media, fields="id").execute()
     else:
         service.files().create(
-            body={"name": _file_name(user.id), "parents": ["appDataFolder"]},
+            body={"name": _file_name(user.email), "parents": ["appDataFolder"]},
             media_body=media, fields="id"
         ).execute()
 
 
-def _download(user_id):
+def _download(email):
     from googleapiclient.http import MediaIoBaseDownload
     service = _service()
-    existing = _find_file(service, user_id)
+    existing = _find_file(service, email)
     if not existing:
         return None
     output = BytesIO()
@@ -110,16 +125,21 @@ def _download(user_id):
     done = False
     while not done:
         _, done = downloader.next_chunk()
-    raw = _cipher().decrypt(output.getvalue())
-    record = json.loads(raw.decode("utf-8"))
-    if record.get("schema") != 1 or str(record.get("user_id")) != str(user_id):
+    record = json.loads(_cipher().decrypt(output.getvalue()).decode("utf-8"))
+    if (record.get("schema") != 2 or
+            record.get("email_key") != _email_key(email)):
         raise RuntimeError("Backup record validation failed")
-    return record.get("account") or {}
+    account = record.get("account") or {}
+    if (account.get("email") or "").strip().lower() != email.strip().lower():
+        raise RuntimeError("Backup account identity mismatch")
+    if not record.get("password_hash"):
+        raise RuntimeError("Backup is missing its password verifier")
+    return record
 
 
-def _delete(user_id):
+def _delete(email):
     service = _service()
-    existing = _find_file(service, user_id)
+    existing = _find_file(service, email)
     if existing:
         service.files().delete(fileId=existing["id"]).execute()
 
@@ -129,20 +149,71 @@ def register(app, db, User):
         __tablename__ = "google_drive_backup_preferences"
         id = db.Column(db.Integer, primary_key=True)
         user_id = db.Column(db.Integer, unique=True, nullable=False, index=True)
-        enabled = db.Column(db.Boolean, nullable=False, default=False)
+        enabled = db.Column(db.Boolean, nullable=False, default=True)
         updated_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
     with app.app_context():
         db.create_all()
 
     def signed_in_user():
+        uid = session.get("user_id")
+        if uid is not None:
+            return db.session.get(User, uid)
         username = session.get("user")
-        if username:
-            user = User.query.filter_by(username=username).first()
-            if user is not None:
-                return user
-        user_id = session.get("user_id")
-        return db.session.get(User, user_id) if user_id is not None else None
+        return User.query.filter_by(username=username).first() if username else None
+
+    def backup_if_enabled(user, create_preference=True):
+        if user is None or not _configured():
+            return False
+        pref = BackupPreference.query.filter_by(user_id=user.id).first()
+        if pref is None and create_preference:
+            pref = BackupPreference(user_id=user.id, enabled=True)
+            db.session.add(pref)
+            db.session.commit()
+        if pref is None or not pref.enabled:
+            return False
+        try:
+            _upload(user)
+            return True
+        except Exception as exc:
+            current_app.logger.warning("Google Drive account backup failed: %s", type(exc).__name__)
+            return False
+
+    def restore_login_account(email, password):
+        """Recover a missing local account only after the supplied password verifies."""
+        if not _configured() or not email or not password:
+            return None
+        try:
+            record = _download(email.strip().lower())
+            if not record or not check_password_hash(record["password_hash"], password):
+                return None
+            account = record["account"]
+            # Never permit a Drive restore to create or overwrite an administrator.
+            role = account.get("role") if account.get("role") in ("buyer", "seller") else "buyer"
+            created = account.get("created_at")
+            try:
+                created_at = datetime.fromisoformat(created) if created else datetime.utcnow()
+            except (TypeError, ValueError):
+                created_at = datetime.utcnow()
+            user = User(
+                username=account["username"],
+                email=account["email"].strip().lower(),
+                phone=account.get("phone"),
+                password=record["password_hash"],
+                role=role,
+                bio=account.get("bio"),
+                country=account.get("country"),
+                profile_image=account.get("profile_image"),
+                verified=0,
+                created_at=created_at,
+            )
+            db.session.add(user)
+            db.session.commit()
+            return user
+        except Exception as exc:
+            db.session.rollback()
+            current_app.logger.warning("Google Drive account restore failed: %s", type(exc).__name__)
+            return None
 
     @bp.route("/account-backup", methods=["GET", "POST"])
     def account_backup_settings():
@@ -160,69 +231,45 @@ def register(app, db, User):
                 pref.updated_at = datetime.utcnow()
             db.session.commit()
             if enabled:
-                if not _configured():
-                    flash("Google Drive backup is enabled, but the server is not configured yet.")
+                if backup_if_enabled(user):
+                    flash("Encrypted account backup saved to the central MT Google Drive.")
                 else:
-                    try:
-                        _upload(user)
-                        flash("Your encrypted account backup was saved to Google Drive.")
-                    except Exception as exc:
-                        current_app.logger.warning("Google Drive backup failed: %s", type(exc).__name__)
-                        flash("Backup could not be uploaded. Check the server configuration and try again.")
+                    flash("Backup is enabled, but upload failed. Check central Google Drive server authorization.")
             else:
-                if _configured():
-                    try:
-                        _delete(user.id)
-                    except Exception as exc:
-                        current_app.logger.warning("Google Drive backup deletion failed: %s", type(exc).__name__)
-                        flash("Backup preference was turned off; deletion from Drive is pending.")
-                    else:
-                        flash("Google Drive account backup is off and its saved copy was deleted.")
-                else:
-                    flash("Google Drive account backup is off.")
+                try:
+                    if _configured():
+                        _delete(user.email)
+                    flash("Google Drive backup disabled and its saved copy deleted.")
+                except Exception as exc:
+                    current_app.logger.warning("Google Drive backup deletion failed: %s", type(exc).__name__)
+                    flash("Backup is disabled. The saved Drive copy could not be deleted yet.")
             return redirect(url_for("google_drive_backup.account_backup_settings"))
-        return render_template("account_backup.html",
-            backup_enabled=bool(pref and pref.enabled),
-            drive_configured=_configured())
+        return render_template(
+            "account_backup.html",
+            backup_enabled=bool(pref.enabled if pref else True),
+            drive_configured=_configured(),
+        )
 
     @bp.get("/api/account/restore")
     def restore_account():
         user = signed_in_user()
         if user is None:
             return jsonify({"status": "unauthorized"}), 401
-        pref = BackupPreference.query.filter_by(user_id=user.id, enabled=True).first()
-        if pref is None:
-            return jsonify({"status": "not_enabled"}), 403
-        if not _configured():
-            return jsonify({"status": "temporarily_unavailable"}), 503
         try:
-            account = _download(user.id)
+            record = _download(user.email) if _configured() else None
+            account = (record or {}).get("account") or {}
+            if not account:
+                return jsonify({"status": "not_found"}), 404
+            safe = {key: account.get(key) for key in ACCOUNT_FIELDS}
+            return jsonify({
+                "status": "ok",
+                "account": safe,
+                "restored_at": datetime.now(timezone.utc).isoformat(),
+            })
         except Exception as exc:
-            current_app.logger.warning("Google Drive restore failed: %s", type(exc).__name__)
+            current_app.logger.warning("Google Drive profile restore failed: %s", type(exc).__name__)
             return jsonify({"status": "temporarily_unavailable"}), 503
-        if not account:
-            return jsonify({"status": "not_found"}), 404
-        # Never expose password hashes, internal IDs or auth secrets to WebView.
-        safe = {key: account.get(key) for key in (
-            "username", "email", "phone", "role", "bio", "country",
-            "profile_image", "verified", "date_of_birth", "created_at"
-        )}
-        return jsonify({"status": "ok", "account": safe,
-                        "restored_at": datetime.now(timezone.utc).isoformat()})
-
-    def backup_if_enabled(user):
-        """Refresh an opted-in user's encrypted Drive backup after sign-in/profile edits."""
-        if user is None or not _configured():
-            return False
-        pref = BackupPreference.query.filter_by(user_id=user.id, enabled=True).first()
-        if pref is None:
-            return False
-        try:
-            _upload(user)
-            return True
-        except Exception as exc:
-            current_app.logger.warning("Google Drive automatic backup failed: %s", type(exc).__name__)
-            return False
 
     app.extensions["mt_drive_backup_sync"] = backup_if_enabled
+    app.extensions["mt_drive_login_restore"] = restore_login_account
     app.register_blueprint(bp)
