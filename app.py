@@ -295,7 +295,7 @@ def login():
         # On a fresh local database, recover the account from the encrypted
         # central Drive backup by email. The stored password hash is verified
         # server-side before any account row is recreated.
-        if user is None and "@" in username:
+        if user is None and username:
             restore_account = app.extensions.get("mt_drive_login_restore")
             if restore_account:
                 user = restore_account(username.strip().lower(), password)
