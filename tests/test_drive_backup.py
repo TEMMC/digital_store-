@@ -74,6 +74,23 @@ class CentralDriveRecoveryTests(unittest.TestCase):
             self.assertEqual(user.username, "restored-user")
             self.assertEqual(user.email, "restore@example.test")
 
+    def test_login_route_recovers_using_username(self):
+        record = self.account_record()
+        token_response = self.client.get("/login")
+        import re
+        token = re.search(rb'name="_csrf_token" value="([^"]+)"', token_response.data).group(1).decode()
+        with patch.object(backup, "_configured", return_value=True), patch.object(
+            backup, "_download", return_value=record
+        ), patch.object(backup, "_upload"):
+            response = self.client.post("/login", data={
+                "_csrf_token": token,
+                "username": "restored-user",
+                "password": "CorrectHorseBattery9",
+            }, follow_redirects=False)
+        self.assertEqual(response.status_code, 302)
+        with self.client.session_transaction() as session:
+            self.assertEqual(session.get("user"), "restored-user")
+
     def test_automatic_backup_is_enabled_for_new_account(self):
         with marketplace.app.app_context():
             user = marketplace.User(
