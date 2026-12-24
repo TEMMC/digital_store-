@@ -1,19 +1,18 @@
 {% extends "base.html" %}
 {% block content %}
 <div class="card" style="max-width:760px;margin:24px auto">
-  <h1>Google Drive account backup</h1>
-  <p style="margin:14px 0">Save an encrypted copy of your account profile in the private app-data area of the central Google Drive account. When you sign in, the app can restore your saved profile to this phone.</p>
-  <p style="margin:10px 0"><strong>Server connection:</strong> {{ "Configured" if drive_configured else "Not configured yet" }}</p>
-  <p style="margin:10px 0">Your password is never stored as readable text. The encrypted backup contains the existing password hash for account recovery; it is never returned to the app interface.</p>
+  <h1>Central Google Drive account backup</h1>
+  <p style="margin:14px 0">MT Digital Store uses its central Google account to keep an encrypted recovery copy of your account profile and login verifier. When you sign in on a fresh marketplace database with your email and password, the server can securely restore your account record.</p>
+  <p style="margin:10px 0"><strong>Central Drive connection:</strong> {{ "Configured" if drive_configured else "Awaiting server authorization" }}</p>
+  <p style="margin:10px 0">Your password is never uploaded as readable text. A one-way password hash is included only inside the encrypted backup and is checked on the server during account recovery. It is never sent to the app or browser.</p>
   <form method="post">
     <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
     <label style="display:flex;gap:10px;align-items:center;margin:18px 0">
       <input type="checkbox" name="enabled" style="width:auto;margin:0" {% if backup_enabled %}checked{% endif %}>
-      Enable encrypted Google Drive account backup
+      Enable automatic encrypted account backup
     </label>
     <button class="green-btn" type="submit">Save backup preference</button>
   </form>
-  <p style="margin-top:18px;color:#94a3b8;font-size:13px">Provider: Google Drive. Backups are encrypted before upload and stored in the app's private appDataFolder. Turning backup off requests deletion of this account's saved copy.</p>
+  <p style="margin-top:18px;color:#94a3b8;font-size:13px">Storage owner: database0001mt@gmail.com. Provider: Google Drive private app-data storage. Each marketplace account has a separate encrypted backup. Turning backup off requests deletion of that account's saved copy.</p>
 </div>
-
 {% endblock %}
