@@ -18,8 +18,9 @@ class CentralDriveRecoveryTests(unittest.TestCase):
 
     def account_record(self, email="restore@example.test", role="buyer"):
         return {
-            "schema": 2,
+            "schema": 3,
             "email_key": backup._email_key(email),
+            "lookup_keys": [backup._lookup_key(email), backup._lookup_key("restored-user")],
             "password_hash": generate_password_hash("CorrectHorseBattery9"),
             "account": {
                 "username": "restored-user",
@@ -61,6 +62,17 @@ class CentralDriveRecoveryTests(unittest.TestCase):
             self.assertEqual(user.email, "restore@example.test")
             self.assertTrue(check_password_hash(user.password, "CorrectHorseBattery9"))
             self.assertEqual(user.role, "buyer")
+
+    def test_restore_also_accepts_username_as_login_identifier(self):
+        record = self.account_record()
+        with marketplace.app.app_context(), patch.object(backup, "_configured", return_value=True), patch.object(
+            backup, "_download", return_value=record
+        ):
+            restore = marketplace.app.extensions["mt_drive_login_restore"]
+            user = restore("restored-user", "CorrectHorseBattery9")
+            self.assertIsNotNone(user)
+            self.assertEqual(user.username, "restored-user")
+            self.assertEqual(user.email, "restore@example.test")
 
     def test_automatic_backup_is_enabled_for_new_account(self):
         with marketplace.app.app_context():
