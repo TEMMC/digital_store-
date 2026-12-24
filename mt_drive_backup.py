@@ -257,8 +257,8 @@ def register(app, db, User):
                 try:
                     if _configured():
                         _delete(user.email)
-                    if user.username.strip().lower() != user.email.strip().lower():
-                        _delete(user.username)
+                        if user.username.strip().lower() != user.email.strip().lower():
+                            _delete(user.username)
                     flash("Google Drive backup disabled and its saved copy deleted.")
                 except Exception as exc:
                     current_app.logger.warning("Google Drive backup deletion failed: %s", type(exc).__name__)
