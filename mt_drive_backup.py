@@ -276,6 +276,9 @@ def register(app, db, User):
         if user is None:
             return jsonify({"status": "unauthorized"}), 401
         try:
+            pref = BackupPreference.query.filter_by(user_id=user.id).first()
+            if pref is not None and not pref.enabled:
+                return jsonify({"status": "not_enabled"}), 403
             record = _download(user.email) if _configured() else None
             account = (record or {}).get("account") or {}
             if not account:
