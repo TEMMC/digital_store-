@@ -277,6 +277,11 @@ def register():
                     password=generate_password_hash(password), role=role)
         db.session.add(user)
         db.session.commit()
+        # Create the first encrypted central-Drive backup immediately. A Drive
+        # outage must never prevent registration or marketplace use.
+        sync_backup = app.extensions.get("mt_drive_backup_sync")
+        if sync_backup:
+            sync_backup(user)
         flash("Account created. You can now sign in.")
         return redirect(url_for("login"))
     return render_template("register.html")
@@ -287,6 +292,13 @@ def login():
         username = request.form.get("username", "").strip()
         password = request.form.get("password", "")
         user = User.query.filter(db.or_(User.username.ilike(username), User.email.ilike(username.lower()))).first()
+        # On a fresh local database, recover the account from the encrypted
+        # central Drive backup by email. The stored password hash is verified
+        # server-side before any account row is recreated.
+        if user is None and "@" in username:
+            restore_account = app.extensions.get("mt_drive_login_restore")
+            if restore_account:
+                user = restore_account(username.strip().lower(), password)
         if user and check_password_hash(user.password, password):
             session.clear()
             session.permanent = True
