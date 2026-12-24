@@ -293,6 +293,10 @@ def login():
             session["user_id"] = user.id
             session["user"] = user.username
             session["role"] = user.role
+            # Refresh an opted-in encrypted Drive backup after successful sign-in.
+            sync_backup = app.extensions.get("mt_drive_backup_sync")
+            if sync_backup:
+                sync_backup(user)
             target = request.args.get("next", "")
             if not target.startswith("/") or target.startswith("//"):
                 target = url_for("home")
@@ -324,6 +328,10 @@ def profile():
                 return redirect(url_for("profile"))
             user.password = generate_password_hash(new_password)
         db.session.commit()
+        # Keep the user's opted-in Google Drive backup current after profile edits.
+        sync_backup = app.extensions.get("mt_drive_backup_sync")
+        if sync_backup:
+            sync_backup(user)
         flash("Profile updated.")
         return redirect(url_for("profile"))
     return render_template("profile.html", user=user)
