@@ -106,7 +106,7 @@ class MainActivity : Activity() {
             override fun onProgressChanged(view: WebView?, newProgress: Int) {
                 progress.progress = newProgress
                 progress.visibility = if (newProgress in 1..99) View.VISIBLE else View.GONE
-                if (newProgress == 100) status.text = "Marketplace ready · hosted on this phone"
+                if (newProgress == 100) status.text = if (remoteUrl.isNotBlank()) "Marketplace ready · connected to hosted server" else "Marketplace ready · hosted on this phone"
             }
         }
         webView.webViewClient = object : WebViewClient() {
@@ -160,7 +160,7 @@ class MainActivity : Activity() {
     private fun startLocalMarketplace() {
         if (remoteUrl.isNotBlank()) {
             status.text = "Connecting to MT Digital Store server…"
-            webView.loadUrl(remoteUrl + "/")
+            webView.loadUrl(remoteUrl.trimEnd('/') + "/")
             return
         }
         status.text = "Preparing the marketplace files…"

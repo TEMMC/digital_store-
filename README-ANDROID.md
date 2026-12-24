@@ -28,3 +28,8 @@ GitHub Actions runs backend smoke tests and then builds the arm64 debug APK. Cha
 - Set `DATABASE_URL` to PostgreSQL, `SECRET_KEY` to a long random secret, `MT_HTTPS=1`, and `UPLOAD_FOLDER` to persistent storage.
 - Set the GitHub Actions repository variable `MT_REMOTE_SERVER_URL` to the deployed HTTPS origin before building the APK. Leave it unset for on-device mode.
 - Do not expose Flask's development server publicly. Use HTTPS, backups, persistent uploads and a production database.
+
+
+## Google Drive account backup
+
+The Android APK includes the account-backup screen and restores the signed-in user's saved profile into app-private WebView storage. For cross-device backup, build with `MT_REMOTE_SERVER_URL` pointing to the deployed HTTPS backend and configure the server-only Google Drive OAuth and encryption environment variables described in `GOOGLE_DRIVE_BACKUP_SETUP.md`. The app never contains the central Drive credentials.
