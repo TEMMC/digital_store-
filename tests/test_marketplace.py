@@ -162,7 +162,9 @@ class MarketplaceSmokeTests(unittest.TestCase):
             sender_id = marketplace.User.query.filter_by(username="api_sender").first().id
 
         receiver_client = marketplace.app.test_client()
-        receiver_login_token = self.token("/login")
+        receiver_login_page = receiver_client.get("/login")
+        receiver_login_match = re.search(rb'name="_csrf_token" value="([^"]+)"', receiver_login_page.data)
+        receiver_login_token = receiver_login_match.group(1).decode()
         receiver_client.post("/login", data={
             "_csrf_token": receiver_login_token,
             "username": "api_receiver", "password": "StrongPass123"
@@ -199,7 +201,9 @@ class MarketplaceSmokeTests(unittest.TestCase):
         self.assertNotIn("body", inbox.json["messages"][0])
         self.assertIn("ciphertext", inbox.json["messages"][0])
 
-        receiver_token = self.token("/messages/" + str(sender_id))
+        receiver_page = receiver_client.get("/messages/" + str(sender_id))
+        receiver_match = re.search(rb'name="_csrf_token" value="([^"]+)"', receiver_page.data)
+        receiver_token = receiver_match.group(1).decode()
         ack = receiver_client.post("/api/v2/chat/ack", json={
             "device_id": receiver_device, "message_ids": [message_id]
         }, headers={"X-CSRF-Token": receiver_token})
@@ -210,7 +214,9 @@ class MarketplaceSmokeTests(unittest.TestCase):
 
     def test_legacy_plaintext_chat_api_is_disabled(self):
         self.register_and_login(username="legacyuser")
-        response = self.client.post("/api/v1/messages/2", json={"body":"plaintext"})
+        token = self.token("/messages")
+        response = self.client.post("/api/v1/messages/2", json={"body":"plaintext"},
+                                    headers={"X-CSRF-Token": token})
         self.assertEqual(response.status_code, 410)
         response = self.client.get("/api/v1/mt-group")
         self.assertEqual(response.status_code, 410)
