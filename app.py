@@ -30,7 +30,7 @@ app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 db = SQLAlchemy(app)
 
 MARKETPLACE_NAME = "MT Digital Store"
-SITE_VERSION = "3.4.0"
+SITE_VERSION = "3.5.0"
 DEFAULT_CATEGORIES = ["Apps", "Games", "Documents", "Music", "Videos", "Ebooks",
     "Scripts", "Templates", "Courses", "AI Tools", "Graphics", "Themes",
     "Plugins", "Source Code", "Education", "Business", "News", "Utilities",
@@ -574,21 +574,15 @@ def conversation(user_id):
     if other.id == current_user().id:
         abort(400)
     if request.method == "POST":
-        body = request.form.get("body", "").strip()
-        if not body or len(body) > 4000:
-            flash("Messages must contain 1–4,000 characters.")
-        else:
-            db.session.add(DirectMessage(sender_id=current_user().id, recipient_id=other.id, body=body))
-            notify(other.username, "New message", f"You received a message from {current_user().username}.")
-            db.session.commit()
+        flash("Messages are now sent through encrypted MT Chat. Please use the in-app composer.")
         return redirect(url_for("conversation", user_id=other.id))
-    uid = current_user().id
-    chat = DirectMessage.query.filter(db.or_(
-        db.and_(DirectMessage.sender_id == uid, DirectMessage.recipient_id == other.id),
-        db.and_(DirectMessage.sender_id == other.id, DirectMessage.recipient_id == uid)
-    )).order_by(DirectMessage.created_at.asc()).limit(300).all()
-    DirectMessage.query.filter_by(sender_id=other.id, recipient_id=uid, is_read=0).update({"is_read": 1})
-    db.session.commit()
+    chat = []
+    if app.config["SQLALCHEMY_DATABASE_URI"].startswith("sqlite"):
+        uid = current_user().id
+        chat = DirectMessage.query.filter(db.or_(
+            db.and_(DirectMessage.sender_id == uid, DirectMessage.recipient_id == other.id),
+            db.and_(DirectMessage.sender_id == other.id, DirectMessage.recipient_id == uid)
+        )).order_by(DirectMessage.created_at.asc()).limit(300).all()
     return render_template("conversation.html", other=other, chat=chat)
 
 @app.route("/mt-group", methods=["GET", "POST"])
@@ -607,16 +601,17 @@ def mt_group():
             db.session.commit()
             flash("You left MT Group.")
         elif action == "send" and member:
-            body = request.form.get("body", "").strip()
-            if body and len(body) <= 4000:
-                db.session.add(MTGroupMessage(user_id=user.id, group_name="MT Group", body=body))
-                db.session.commit()
+            flash("Messages are now sent through encrypted MT Chat. Please use the in-app composer.")
         return redirect(url_for("mt_group"))
-    chat = MTGroupMessage.query.filter_by(group_name="MT Group").order_by(MTGroupMessage.created_at.desc()).limit(150).all()
-    chat.reverse()
-    authors = {u.id: u for u in User.query.filter(User.id.in_([m.user_id for m in chat])).all()} if chat else {}
     member_count = MTGroupMember.query.filter_by(group_name="MT Group").count()
-    return render_template("mt_group.html", member=member, chat=chat, authors=authors, member_count=member_count)
+    chat, authors = [], {}
+    if member and app.config["SQLALCHEMY_DATABASE_URI"].startswith("sqlite"):
+        chat = MTGroupMessage.query.filter_by(group_name="MT Group").order_by(
+            MTGroupMessage.created_at.asc()).limit(150).all()
+        authors = {u.id: u for u in User.query.filter(
+            User.id.in_([m.user_id for m in chat])).all()} if chat else {}
+    return render_template("mt_group.html", member=member, chat=chat, authors=authors,
+                           member_count=member_count)
 
 @app.route("/call/<int:user_id>", methods=["POST"])
 @login_required
@@ -719,7 +714,7 @@ def api_send_mt_group_message():
 def api_status():
     return jsonify({"name": MARKETPLACE_NAME, "version": SITE_VERSION, "status": "online",
                     "mode": "server-backed", "features": ["catalog-search", "seller-dashboard",
-                    "favorites", "reviews", "notifications", "local-uploads", "social-feed", "direct-messaging", "mt-group", "call-requests", "cross-device-messaging-api", "group-chat-api"]})
+                    "favorites", "reviews", "notifications", "local-uploads", "social-feed", "encrypted-direct-messaging", "encrypted-group-chat", "24-hour-message-queue", "device-local-chat-history", "call-requests"]})
 
 @app.route("/health")
 def health():

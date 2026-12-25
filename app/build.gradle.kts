@@ -12,8 +12,8 @@ android {
         applicationId = "com.metmc.digitalstore"
         minSdk = 24
         targetSdk = 35
-        versionCode = 8
-        versionName = "3.4.1"
+        versionCode = 9
+        versionName = "3.5.0"
         buildConfigField("String", "REMOTE_SERVER_URL", "\"${System.getenv("MT_REMOTE_SERVER_URL") ?: ""}\"")
         ndk { abiFilters += listOf("arm64-v8a") }
     }
@@ -42,6 +42,7 @@ chaquopy {
 val bundleMarketplace by tasks.registering(Copy::class) {
     from(rootProject.file("app.py")) { into("marketplace") }
     from(rootProject.file("mt_drive_backup.py")) { into("marketplace") }
+    from(rootProject.file("mt_ephemeral_messaging.py")) { into("marketplace") }
     from(rootProject.file("templates")) { into("marketplace/templates") }
     from(rootProject.file("static")) { into("marketplace/static") }
     into(layout.buildDirectory.dir("generated/marketplaceAssets"))
