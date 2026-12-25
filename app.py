@@ -30,7 +30,7 @@ app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 db = SQLAlchemy(app)
 
 MARKETPLACE_NAME = "MT Digital Store"
-SITE_VERSION = "3.5.0"
+SITE_VERSION = "3.6.0"
 DEFAULT_CATEGORIES = ["Apps", "Games", "Documents", "Music", "Videos", "Ebooks",
     "Scripts", "Templates", "Courses", "AI Tools", "Graphics", "Themes",
     "Plugins", "Source Code", "Education", "Business", "News", "Utilities",
@@ -322,6 +322,31 @@ def logout():
     flash("You have signed out.")
     return redirect(url_for("home"))
 
+@app.route("/settings")
+@login_required
+def settings():
+    return render_template("settings.html")
+
+
+@app.route("/discover")
+@login_required
+def discover():
+    term = request.args.get("q", "").strip()[:80]
+    query = User.query.filter(User.id != current_user().id)
+    if term:
+        like = f"%{term}%"
+        query = query.filter(db.or_(User.username.ilike(like), User.bio.ilike(like), User.country.ilike(like)))
+    people = query.order_by(User.username.asc()).limit(60).all()
+    return render_template("discover.html", people=people, search=term)
+
+
+@app.route("/u/<username>")
+def public_profile(username):
+    person = User.query.filter(User.username.ilike(username)).first_or_404()
+    posts = SocialPost.query.filter_by(user_id=person.id).order_by(SocialPost.created_at.desc()).limit(20).all()
+    return render_template("public_profile.html", person=person, posts=posts)
+
+
 @app.route("/profile", methods=["GET", "POST"])
 @login_required
 def profile():
@@ -330,6 +355,13 @@ def profile():
         user.bio = request.form.get("bio", "")[:500]
         user.phone = request.form.get("phone", "")[:50]
         user.country = request.form.get("country", "")[:100]
+        try:
+            uploaded_avatar = safe_upload(request.files.get("profile_image"), image=True)
+            if uploaded_avatar:
+                user.profile_image = uploaded_avatar
+        except ValueError as exc:
+            flash(str(exc))
+            return redirect(url_for("profile"))
         new_password = request.form.get("new_password", "")
         if new_password:
             if len(new_password) < 8:

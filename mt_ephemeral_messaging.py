@@ -188,14 +188,15 @@ def register(app, db, User, MTGroupMember, DirectMessage=None, MTGroupMessage=No
         member = MTGroupMember.query.filter_by(user_id=user.id, group_name=GROUP_NAME).first()
         if member is None:
             return jsonify({"error": "membership_required"}), 403
-        members = (db.session.query(User.id, User.username)
+        members = (db.session.query(User.id, User.username, User.profile_image, User.bio, User.country)
                    .join(MTGroupMember, MTGroupMember.user_id == User.id)
                    .filter(MTGroupMember.group_name == GROUP_NAME)
                    .order_by(User.username.asc()).all())
         result = []
-        for member_user_id, username in members:
+        for member_user_id, username, profile_image, bio, country in members:
             keys = ChatDeviceKey.query.filter_by(user_id=member_user_id).all()
             result.append({"user_id": member_user_id, "username": username,
+                           "profile_image": profile_image, "bio": bio, "country": country,
                            "devices": [{"device_id": key.device_id,
                                         "public_key": key.public_key} for key in keys]})
         return jsonify({"members": result})
@@ -284,9 +285,10 @@ def register(app, db, User, MTGroupMember, DirectMessage=None, MTGroupMessage=No
                                                   recipient_device_id=device_id)
                 .filter(ChatQueueEnvelope.expires_at > _now())
                 .order_by(ChatQueueEnvelope.created_at.asc()).limit(100).all())
+        sender_profiles = {u.id: u.profile_image for u in User.query.filter(User.id.in_({row.sender_id for row in rows})).all()} if rows else {}
         messages = [{
             "message_id": row.message_id, "sender_id": row.sender_id,
-            "sender_username": row.sender_username, "sender_device_id": row.sender_device_id,
+            "sender_username": row.sender_username, "sender_profile_image": sender_profiles.get(row.sender_id), "sender_device_id": row.sender_device_id,
             "sender_public_key": row.sender_public_key, "recipient_id": row.recipient_id,
             "recipient_device_id": row.recipient_device_id,
             "conversation_id": row.conversation_id, "kind": row.kind,
