@@ -293,7 +293,7 @@
     }
     const people = new Map();
     document.querySelectorAll('a[href^="/messages/"]').forEach(link => {
-      const match = link.getAttribute("href").match(/^\\/messages\\/(\\d+)$/);
+      const match = link.getAttribute("href").match(/^\/messages\/(\d+)$/);
       if (match) people.set(Number(match[1]), link.querySelector("strong")?.textContent || ("Member " + match[1]));
     });
     root.replaceChildren();
