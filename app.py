@@ -722,5 +722,9 @@ with app.app_context():
             account.role = "admin"
             db.session.commit()
 
+# Register encrypted ephemeral messaging for both hosted and bundled Android modes.
+from mt_ephemeral_messaging import register as register_ephemeral_messaging
+register_ephemeral_messaging(app, db, User, MTGroupMember, DirectMessage, MTGroupMessage)
+
 if __name__ == "__main__":
     app.run(host=os.environ.get("MT_BIND_HOST", "127.0.0.1"), port=int(os.environ.get("PORT", "8765")), debug=False)
