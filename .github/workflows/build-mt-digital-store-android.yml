@@ -2,7 +2,7 @@ name: Build MT Digital Store APK
 
 on:
   push:
-    branches: [mt-digital-store-android, feature/android-google-drive-backup]
+    branches: [mt-digital-store-android, feature/android-google-drive-backup, feature/ephemeral-e2ee-messaging]
   pull_request:
     branches: [mt-digital-store-android]
     paths:
