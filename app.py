@@ -322,6 +322,12 @@ def logout():
     flash("You have signed out.")
     return redirect(url_for("home"))
 
+@app.route("/settings")
+@login_required
+def settings():
+    return render_template("settings.html")
+
+
 @app.route("/discover")
 @login_required
 def discover():
