@@ -206,6 +206,7 @@
           conversation_id:envelope.conversation_id,
           sender_id:envelope.sender_id,
           sender_username:envelope.sender_username || "MT member",
+          sender_profile_image:envelope.sender_profile_image || null,
           body,
           created_at:envelope.created_at,
           kind:envelope.kind,
@@ -259,8 +260,22 @@
         article.className = "chat-bubble " + (message.mine ? "mine" : "theirs");
         article.dataset.messageId = message.message_id;
         if (message.kind === "group" && !message.mine) {
-          const author = document.createElement("strong");
-          author.textContent = message.sender_username || "MT member";
+          const author = document.createElement("a");
+          author.className = "chat-author";
+          author.href = "/u/" + encodeURIComponent(message.sender_username || "");
+          const avatar = document.createElement("span");
+          avatar.className = "chat-avatar";
+          if (message.sender_profile_image) {
+            const image = document.createElement("img");
+            image.src = message.sender_profile_image;
+            image.alt = "";
+            avatar.append(image);
+          } else {
+            avatar.textContent = (message.sender_username || "M").slice(0,1).toUpperCase();
+          }
+          const name = document.createElement("strong");
+          name.textContent = message.sender_username || "MT member";
+          author.append(avatar, name);
           article.append(author);
         }
         const body = document.createElement("p");
