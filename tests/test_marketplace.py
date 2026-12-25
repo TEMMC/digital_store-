@@ -122,10 +122,11 @@ class MarketplaceSmokeTests(unittest.TestCase):
             other_id = other.id
         token = self.token(f"/messages/{other_id}")
         response = self.client.post(f"/messages/{other_id}", data={
-            "_csrf_token": token, "body": "Hello there"
+            "_csrf_token": token, "body": "This plaintext must not be stored"
         }, follow_redirects=True)
         self.assertEqual(response.status_code, 200)
-        self.assertIn(b"Hello there", response.data)
+        with marketplace.app.app_context():
+            self.assertEqual(marketplace.DirectMessage.query.count(), 0)
         token = self.token(f"/messages/{other_id}")
         response = self.client.post(f"/call/{other_id}", data={
             "_csrf_token": token, "call_type": "video"
@@ -143,26 +144,76 @@ class MarketplaceSmokeTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         token = self.token("/mt-group")
         response = self.client.post("/mt-group", data={
-            "_csrf_token": token, "action": "send", "body": "Welcome to MT Group"
+            "_csrf_token": token, "action": "send", "body": "No server chat history"
         }, follow_redirects=True)
         self.assertEqual(response.status_code, 200)
-        self.assertIn(b"Welcome to MT Group", response.data)
+        with marketplace.app.app_context():
+            self.assertEqual(marketplace.MTGroupMessage.query.count(), 0)
 
-    def test_cross_device_messaging_api_and_group_api(self):
+    def test_encrypted_ephemeral_direct_message_queue(self):
         self.register_and_login(username="api_sender")
         with marketplace.app.app_context():
-            other = self.create_user("api_receiver")
-            other_id = other.id
-        token = self.token(f"/messages/{other_id}")
-        response = self.client.post(f"/api/v1/messages/{other_id}",
-            json={"body": "API hello"}, headers={"X-CSRF-Token": token})
-        self.assertEqual(response.status_code, 201, response.data)
-        token = self.token("/mt-group")
-        self.client.post("/mt-group", data={"_csrf_token": token, "action": "join"})
-        response = self.client.post("/api/v1/mt-group", json={"body": "Group API hello"},
-            headers={"X-CSRF-Token": token})
-        self.assertEqual(response.status_code, 201, response.data)
-        self.assertEqual(self.client.get("/api/v1/mt-group").status_code, 200)
+            receiver = marketplace.User(username="api_receiver",
+                email="api_receiver@example.test",
+                password=marketplace.generate_password_hash("StrongPass123"), role="buyer")
+            marketplace.db.session.add(receiver)
+            marketplace.db.session.commit()
+            receiver_id = receiver.id
+            sender_id = marketplace.User.query.filter_by(username="api_sender").first().id
+
+        receiver_client = marketplace.app.test_client()
+        receiver_login_token = self.token("/login")
+        receiver_client.post("/login", data={
+            "_csrf_token": receiver_login_token,
+            "username": "api_receiver", "password": "StrongPass123"
+        }, follow_redirects=True)
+
+        sender_device = "sender-device-test"
+        receiver_device = "receiver-device-test"
+        sender_pub = __import__("base64").b64encode(b"S" * 91).decode()
+        receiver_pub = __import__("base64").b64encode(b"R" * 91).decode()
+        self.client.put("/api/v2/chat/identity", json={
+            "device_id": sender_device, "public_key": sender_pub
+        })
+        receiver_client.put("/api/v2/chat/identity", json={
+            "device_id": receiver_device, "public_key": receiver_pub
+        })
+
+        message_id = "d2719f9a-2b31-4df7-a5d5-4d95f65a01a1"
+        token = self.token(f"/messages/{receiver_id}")
+        response = self.client.post("/api/v2/chat/send", json={
+            "message_id": message_id,
+            "conversation_id": f"direct:{min(sender_id, receiver_id)}:{max(sender_id, receiver_id)}",
+            "kind": "direct",
+            "recipient_id": receiver_id,
+            "recipient_device_id": receiver_device,
+            "sender_device_id": sender_device,
+            "ciphertext": __import__("base64").b64encode(b"ciphertext-only").decode(),
+            "iv": __import__("base64").b64encode(b"0123456789ab").decode()
+        }, headers={"X-CSRF-Token": token})
+        self.assertEqual(response.status_code, 202, response.data)
+
+        inbox = receiver_client.get("/api/v2/chat/inbox?device_id=" + receiver_device)
+        self.assertEqual(inbox.status_code, 200)
+        self.assertEqual(len(inbox.json["messages"]), 1)
+        self.assertNotIn("body", inbox.json["messages"][0])
+        self.assertIn("ciphertext", inbox.json["messages"][0])
+
+        receiver_token = self.token("/messages/" + str(sender_id))
+        ack = receiver_client.post("/api/v2/chat/ack", json={
+            "device_id": receiver_device, "message_ids": [message_id]
+        }, headers={"X-CSRF-Token": receiver_token})
+        self.assertEqual(ack.status_code, 200)
+        self.assertEqual(ack.json["removed"], 1)
+        self.assertEqual(receiver_client.get(
+            "/api/v2/chat/inbox?device_id=" + receiver_device).json["messages"], [])
+
+    def test_legacy_plaintext_chat_api_is_disabled(self):
+        self.register_and_login(username="legacyuser")
+        response = self.client.post("/api/v1/messages/2", json={"body":"plaintext"})
+        self.assertEqual(response.status_code, 410)
+        response = self.client.get("/api/v1/mt-group")
+        self.assertEqual(response.status_code, 410)
 
     def test_post_without_csrf_is_rejected(self):
         response = self.client.post("/login", data={"username": "x", "password": "y"})
