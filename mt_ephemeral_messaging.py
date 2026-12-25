@@ -264,4 +264,3 @@ def register(app, db, User, MTGroupMember, DirectMessage=None, MTGroupMessage=No
         "ttl_seconds": int(TTL.total_seconds()),
         "queue_storage": "process-memory-only",
     }
-    current_app.logger.info("MT encrypted ephemeral messaging registered")
