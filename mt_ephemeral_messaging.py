@@ -1,34 +1,34 @@
-"""24-hour in-memory relay for client-encrypted MT Digital Store messages.
+"""24-hour encrypted message queue for MT Digital Store.
 
-The relay stores only ciphertext envelopes in process memory. It does not write
-message bodies or chat history to SQL, disk, or application logs. Public device
-keys are stored in SQL so participants can establish P-256 ECDH sessions.
+Only ciphertext envelopes are persisted temporarily in the existing database.
+Messages are deleted after recipient acknowledgement or after 24 hours.
+The message body and chat history are never written to server storage.
 """
 from __future__ import annotations
 
 import base64
 import threading
+import time
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from functools import wraps
 
 from flask import Blueprint, jsonify, request, session
+from sqlalchemy.exc import IntegrityError
 
 TTL = timedelta(hours=24)
 MAX_CIPHERTEXT_BYTES = 20 * 1024
 MAX_QUEUE_PER_USER = 500
 GROUP_NAME = "MT Group"
-_QUEUE = {}
-_QUEUE_LOCK = threading.RLock()
 bp = Blueprint("mt_ephemeral_chat", __name__)
 
 
 def _now():
-    return datetime.now(timezone.utc)
+    return datetime.utcnow()
 
 
 def _iso(value):
-    return value.isoformat().replace("+00:00", "Z")
+    return value.isoformat(timespec="milliseconds") + "Z"
 
 
 def _decode_b64(value, maximum):
@@ -43,17 +43,6 @@ def _decode_b64(value, maximum):
     return raw
 
 
-def _purge_locked(now=None):
-    now = now or _now()
-    for user_id in list(_QUEUE):
-        _QUEUE[user_id] = [
-            item for item in _QUEUE[user_id]
-            if datetime.fromisoformat(item["expires_at"].replace("Z", "+00:00")) > now
-        ]
-        if not _QUEUE[user_id]:
-            _QUEUE.pop(user_id, None)
-
-
 def register(app, db, User, MTGroupMember, DirectMessage=None, MTGroupMessage=None):
     class ChatDeviceKey(db.Model):
         __tablename__ = "mt_chat_device_keys"
@@ -66,14 +55,53 @@ def register(app, db, User, MTGroupMember, DirectMessage=None, MTGroupMessage=No
         __table_args__ = (db.UniqueConstraint("user_id", "device_id",
                                                name="uq_mt_chat_user_device"),)
 
+    class ChatQueueEnvelope(db.Model):
+        __tablename__ = "mt_chat_ephemeral_queue"
+        id = db.Column(db.Integer, primary_key=True)
+        message_id = db.Column(db.String(36), nullable=False)
+        sender_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
+        sender_username = db.Column(db.String(100), nullable=False)
+        sender_device_id = db.Column(db.String(64), nullable=False)
+        sender_public_key = db.Column(db.String(2048), nullable=False)
+        recipient_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
+        recipient_device_id = db.Column(db.String(64), nullable=False)
+        conversation_id = db.Column(db.String(100), nullable=False)
+        kind = db.Column(db.String(12), nullable=False)
+        ciphertext = db.Column(db.Text, nullable=False)
+        iv = db.Column(db.String(64), nullable=False)
+        created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+        expires_at = db.Column(db.DateTime, nullable=False, index=True)
+        __table_args__ = (
+            db.UniqueConstraint("message_id", "recipient_device_id",
+                                name="uq_mt_chat_queue_message_device"),
+        )
+
     with app.app_context():
         db.create_all()
-        # Delete legacy plaintext server-side chat rows during migration.
+        # Remove legacy plaintext server-side chat rows during migration.
         if DirectMessage is not None:
             DirectMessage.query.delete(synchronize_session=False)
         if MTGroupMessage is not None:
             MTGroupMessage.query.delete(synchronize_session=False)
         db.session.commit()
+
+    def cleanup_expired():
+        ChatQueueEnvelope.query.filter(ChatQueueEnvelope.expires_at <= _now()).delete(
+            synchronize_session=False)
+        db.session.commit()
+
+    def cleanup_worker():
+        while True:
+            time.sleep(300)
+            try:
+                with app.app_context():
+                    cleanup_expired()
+            except Exception:
+                app.logger.warning("MT chat expiry cleanup failed")
+
+    if not app.config.get("TESTING"):
+        threading.Thread(target=cleanup_worker, name="MTChatExpiryCleanup",
+                         daemon=True).start()
 
     def authenticated_user():
         user_id = session.get("user_id")
@@ -203,33 +231,31 @@ def register(app, db, User, MTGroupMember, DirectMessage=None, MTGroupMessage=No
             if sender_member is None or recipient_member is None:
                 return jsonify({"error": "membership_required"}), 403
 
-        now = _now()
-        envelope = {
-            "message_id": message_id,
-            "sender_id": sender.id,
-            "sender_username": sender.username,
-            "sender_device_id": sender_device_id,
-            "sender_public_key": sender_key.public_key,
-            "recipient_id": recipient.id,
-            "recipient_device_id": recipient_device_id,
-            "conversation_id": conversation_id,
-            "kind": kind,
-            "ciphertext": base64.b64encode(ciphertext).decode("ascii"),
-            "iv": base64.b64encode(iv).decode("ascii"),
-            "created_at": _iso(now),
-            "expires_at": _iso(now + TTL),
-        }
-        with _QUEUE_LOCK:
-            _purge_locked(now)
-            pending = _QUEUE.setdefault(recipient.id, [])
-            if any(item["message_id"] == message_id and
-                   item["recipient_device_id"] == recipient_device_id for item in pending):
-                return jsonify({"status": "already_queued", "message_id": message_id}), 200
-            if len(pending) >= MAX_QUEUE_PER_USER:
-                return jsonify({"error": "recipient_queue_full"}), 429
-            pending.append(envelope)
+        cleanup_expired()
+        duplicate = ChatQueueEnvelope.query.filter_by(
+            message_id=message_id, recipient_device_id=recipient_device_id).first()
+        if duplicate:
+            return jsonify({"status": "already_queued", "message_id": message_id}), 200
+        pending_count = ChatQueueEnvelope.query.filter_by(recipient_id=recipient.id).count()
+        if pending_count >= MAX_QUEUE_PER_USER:
+            return jsonify({"error": "recipient_queue_full"}), 429
+        envelope = ChatQueueEnvelope(
+            message_id=message_id, sender_id=sender.id, sender_username=sender.username,
+            sender_device_id=sender_device_id, sender_public_key=sender_key.public_key,
+            recipient_id=recipient.id, recipient_device_id=recipient_device_id,
+            conversation_id=conversation_id, kind=kind,
+            ciphertext=base64.b64encode(ciphertext).decode("ascii"),
+            iv=base64.b64encode(iv).decode("ascii"),
+            created_at=_now(), expires_at=_now() + TTL,
+        )
+        db.session.add(envelope)
+        try:
+            db.session.commit()
+        except IntegrityError:
+            db.session.rollback()
+            return jsonify({"status": "already_queued", "message_id": message_id}), 200
         return jsonify({"status": "queued", "message_id": message_id,
-                        "expires_at": envelope["expires_at"]}), 202
+                        "expires_at": _iso(envelope.expires_at)}), 202
 
     @bp.get("/api/v2/chat/inbox")
     @api_login_required
@@ -239,10 +265,20 @@ def register(app, db, User, MTGroupMember, DirectMessage=None, MTGroupMessage=No
         if not device_id or ChatDeviceKey.query.filter_by(
                 user_id=user.id, device_id=device_id).first() is None:
             return jsonify({"error": "unknown_device"}), 403
-        with _QUEUE_LOCK:
-            _purge_locked()
-            messages = [item for item in _QUEUE.get(user.id, [])
-                        if item["recipient_device_id"] == device_id][:100]
+        cleanup_expired()
+        rows = (ChatQueueEnvelope.query.filter_by(recipient_id=user.id,
+                                                  recipient_device_id=device_id)
+                .filter(ChatQueueEnvelope.expires_at > _now())
+                .order_by(ChatQueueEnvelope.created_at.asc()).limit(100).all())
+        messages = [{
+            "message_id": row.message_id, "sender_id": row.sender_id,
+            "sender_username": row.sender_username, "sender_device_id": row.sender_device_id,
+            "sender_public_key": row.sender_public_key, "recipient_id": row.recipient_id,
+            "recipient_device_id": row.recipient_device_id,
+            "conversation_id": row.conversation_id, "kind": row.kind,
+            "ciphertext": row.ciphertext, "iv": row.iv,
+            "created_at": _iso(row.created_at), "expires_at": _iso(row.expires_at),
+        } for row in rows]
         return jsonify({"messages": messages, "ttl_hours": 24})
 
     @bp.post("/api/v2/chat/ack")
@@ -257,31 +293,27 @@ def register(app, db, User, MTGroupMember, DirectMessage=None, MTGroupMessage=No
         if ChatDeviceKey.query.filter_by(user_id=user.id, device_id=device_id).first() is None:
             return jsonify({"error": "unknown_device"}), 403
         wanted = {str(value) for value in ids if isinstance(value, str)}
-        removed = 0
-        with _QUEUE_LOCK:
-            _purge_locked()
-            pending = _QUEUE.get(user.id, [])
-            kept = []
-            for item in pending:
-                if item["recipient_device_id"] == device_id and item["message_id"] in wanted:
-                    removed += 1
-                else:
-                    kept.append(item)
-            if kept:
-                _QUEUE[user.id] = kept
-            else:
-                _QUEUE.pop(user.id, None)
+        if wanted:
+            removed = ChatQueueEnvelope.query.filter(
+                ChatQueueEnvelope.recipient_id == user.id,
+                ChatQueueEnvelope.recipient_device_id == device_id,
+                ChatQueueEnvelope.message_id.in_(wanted)
+            ).delete(synchronize_session=False)
+            db.session.commit()
+        else:
+            removed = 0
         return jsonify({"status": "acknowledged", "removed": removed})
 
     @bp.get("/api/v2/chat/status")
     def chat_status():
-        return jsonify({"status": "online", "relay": "ephemeral-memory",
+        return jsonify({"status": "online", "relay": "temporary-encrypted-queue",
                         "message_ttl_hours": 24, "chat_history_storage": "device-only",
+                        "queue_storage": "ciphertext-only-until-ack-or-expiry",
                         "end_to_end_encryption": "p256-ecdh-aes-256-gcm",
                         "device_keys": "per-device"})
 
     app.register_blueprint(bp)
     app.extensions["mt_ephemeral_chat"] = {
         "ttl_seconds": int(TTL.total_seconds()),
-        "queue_storage": "process-memory-only",
+        "queue_storage": "encrypted-database-queue-with-expiry",
     }
