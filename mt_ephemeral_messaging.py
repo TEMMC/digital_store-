@@ -188,12 +188,12 @@ def register(app, db, User, MTGroupMember, DirectMessage=None, MTGroupMessage=No
         member = MTGroupMember.query.filter_by(user_id=user.id, group_name=GROUP_NAME).first()
         if member is None:
             return jsonify({"error": "membership_required"}), 403
-        members = (db.session.query(User.id, User.username)
+        members = (db.session.query(User.id, User.username, User.profile_image, User.bio, User.country)
                    .join(MTGroupMember, MTGroupMember.user_id == User.id)
                    .filter(MTGroupMember.group_name == GROUP_NAME)
                    .order_by(User.username.asc()).all())
         result = []
-        for member_user_id, username in members:
+        for member_user_id, username, profile_image, bio, country in members:
             keys = ChatDeviceKey.query.filter_by(user_id=member_user_id).all()
             result.append({"user_id": member_user_id, "username": username,
                            "devices": [{"device_id": key.device_id,
