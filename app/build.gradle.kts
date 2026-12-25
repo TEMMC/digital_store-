@@ -42,6 +42,7 @@ chaquopy {
 val bundleMarketplace by tasks.registering(Copy::class) {
     from(rootProject.file("app.py")) { into("marketplace") }
     from(rootProject.file("mt_drive_backup.py")) { into("marketplace") }
+    from(rootProject.file("mt_ephemeral_messaging.py")) { into("marketplace") }
     from(rootProject.file("templates")) { into("marketplace/templates") }
     from(rootProject.file("static")) { into("marketplace/static") }
     into(layout.buildDirectory.dir("generated/marketplaceAssets"))
