@@ -12,8 +12,8 @@ android {
         applicationId = "com.metmc.digitalstore"
         minSdk = 24
         targetSdk = 35
-        versionCode = 8
-        versionName = "3.4.1"
+        versionCode = 9
+        versionName = "3.5.0"
         buildConfigField("String", "REMOTE_SERVER_URL", "\"${System.getenv("MT_REMOTE_SERVER_URL") ?: ""}\"")
         ndk { abiFilters += listOf("arm64-v8a") }
     }
