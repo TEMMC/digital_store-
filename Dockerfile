@@ -3,7 +3,7 @@ WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt psycopg[binary]==3.2.9
-COPY app.py wsgi.py mt_drive_backup.py ./
+COPY app.py wsgi.py mt_drive_backup.py mt_ephemeral_messaging.py ./
 COPY templates ./templates
 COPY static ./static
 ENV MT_BIND_HOST=0.0.0.0
