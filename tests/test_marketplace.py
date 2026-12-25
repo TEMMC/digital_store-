@@ -7,6 +7,11 @@ os.environ["UPLOAD_FOLDER"] = str(Path(_TMP.name) / "uploads")
 os.environ["SECRET_KEY"] = "test-only-secret"
 
 import app as marketplace
+import mt_ephemeral_messaging as chat_extension
+marketplace.app.config.update(TESTING=True)
+chat_extension.register(marketplace.app, marketplace.db, marketplace.User,
+                        marketplace.MTGroupMember, marketplace.DirectMessage,
+                        marketplace.MTGroupMessage)
 
 class MarketplaceSmokeTests(unittest.TestCase):
     def setUp(self):
