@@ -1,4 +1,4 @@
-from app import app, db, User
+from app import app, db, User, MTGroupMember, DirectMessage, MTGroupMessage
 from mt_drive_backup import register as register_google_drive_backup
 from mt_ephemeral_messaging import register as register_ephemeral_messaging
 
