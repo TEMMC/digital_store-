@@ -355,7 +355,14 @@ def profile():
         user.bio = request.form.get("bio", "")[:500]
         user.phone = request.form.get("phone", "")[:50]
         user.country = request.form.get("country", "")[:100]
-        try:\n            uploaded_avatar = safe_upload(request.files.get("profile_image"), image=True)\n            if uploaded_avatar:\n                user.profile_image = uploaded_avatar\n        except ValueError as exc:\n            flash(str(exc))\n            return redirect(url_for("profile"))\n        new_password = request.form.get("new_password", "")
+        try:
+            uploaded_avatar = safe_upload(request.files.get("profile_image"), image=True)
+            if uploaded_avatar:
+                user.profile_image = uploaded_avatar
+        except ValueError as exc:
+            flash(str(exc))
+            return redirect(url_for("profile"))
+        new_password = request.form.get("new_password", "")
         if new_password:
             if len(new_password) < 8:
                 flash("New password must be at least 8 characters.")
