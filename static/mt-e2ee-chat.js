@@ -220,6 +220,28 @@
     return acknowledged.length;
   }
 
+  async function importLegacyLocalHistory() {
+    const box = document.querySelector("[data-chat-container]");
+    if (!box) return;
+    const conversationId = box.dataset.conversationId;
+    const legacyRows = Array.from(box.querySelectorAll("[data-legacy-message]"));
+    for (const row of legacyRows) {
+      const body = row.querySelector("p")?.textContent || "";
+      if (!body) continue;
+      const senderId = Number(row.dataset.legacySenderId || 0);
+      await saveLocal({
+        message_id:"legacy-" + row.dataset.legacyId,
+        conversation_id:conversationId,
+        sender_id:senderId,
+        sender_username:row.dataset.legacySenderName || (senderId === userId ? "You" : "MT member"),
+        body,
+        created_at:row.dataset.legacyCreatedAt || new Date().toISOString(),
+        kind:conversationId.startsWith("group:") ? "group" : "direct",
+        mine:row.dataset.legacyMine === "1"
+      });
+    }
+  }
+
   function currentConversation() {
     const box = document.querySelector("[data-chat-container]");
     return box ? box.dataset.conversationId : null;
@@ -282,6 +304,7 @@
           }
         });
       }
+      await importLegacyLocalHistory();
       renderCurrent();
       await pollInbox();
       renderCurrent();
