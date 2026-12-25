@@ -99,18 +99,23 @@
     return identityPromise;
   }
 
-  async function sharedKey(peerPublicKey) {
+  async function sharedKey(peerPublicKey, conversationId) {
     const local = await ensureIdentity();
     const peer = await crypto.subtle.importKey(
       "spki", fromB64(peerPublicKey), {name:"ECDH", namedCurve:"P-256"}, false, []
     );
+    const secret = await crypto.subtle.deriveBits(
+      {name:"ECDH", public:peer}, local.privateKey, 256
+    );
+    const hkdfKey = await crypto.subtle.importKey("raw", secret, "HKDF", false, ["deriveKey"]);
     return crypto.subtle.deriveKey(
-      {name:"ECDH", public:peer}, local.privateKey,
-      {name:"AES-GCM", length:256}, false, ["encrypt", "decrypt"]
+      {name:"HKDF", hash:"SHA-256", salt:encoder.encode("MT-DS-chat-v1"),
+       info:encoder.encode(conversationId)},
+      hkdfKey, {name:"AES-GCM", length:256}, false, ["encrypt", "decrypt"]
     );
   }
   async function encryptText(text, peerPublicKey, conversationId) {
-    const key = await sharedKey(peerPublicKey);
+    const key = await sharedKey(peerPublicKey, conversationId);
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const ciphertext = await crypto.subtle.encrypt(
       {name:"AES-GCM", iv, additionalData:encoder.encode(conversationId)},
@@ -120,7 +125,7 @@
   }
   async function decryptEnvelope(envelope) {
     const local = await ensureIdentity();
-    const key = await sharedKey(envelope.sender_public_key);
+    const key = await sharedKey(envelope.sender_public_key, envelope.conversation_id);
     const plaintext = await crypto.subtle.decrypt(
       {name:"AES-GCM", iv:fromB64(envelope.iv),
        additionalData:encoder.encode(envelope.conversation_id)},
