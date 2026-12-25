@@ -96,6 +96,20 @@ def register(app, db, User, MTGroupMember, DirectMessage=None, MTGroupMessage=No
             try:
                 with app.app_context():
                     cleanup_expired()
+                    db.session.remove()
+            except Exception:
+                app.logger.warning("MT encrypted message expiry cleanup failed")
+
+    if not app.config.get("TESTING"):
+        threading.Thread(target=cleanup_worker, name="MTChatExpiryCleanup",
+                         daemon=True).start()
+
+    def cleanup_worker():
+        while True:
+            time.sleep(300)
+            try:
+                with app.app_context():
+                    cleanup_expired()
             except Exception:
                 app.logger.warning("MT chat expiry cleanup failed")
 
