@@ -322,6 +322,25 @@ def logout():
     flash("You have signed out.")
     return redirect(url_for("home"))
 
+@app.route("/discover")
+@login_required
+def discover():
+    term = request.args.get("q", "").strip()[:80]
+    query = User.query.filter(User.id != current_user().id)
+    if term:
+        like = f"%{term}%"
+        query = query.filter(db.or_(User.username.ilike(like), User.bio.ilike(like), User.country.ilike(like)))
+    people = query.order_by(User.username.asc()).limit(60).all()
+    return render_template("discover.html", people=people, search=term)
+
+
+@app.route("/u/<username>")
+def public_profile(username):
+    person = User.query.filter(User.username.ilike(username)).first_or_404()
+    posts = SocialPost.query.filter_by(user_id=person.id).order_by(SocialPost.created_at.desc()).limit(20).all()
+    return render_template("public_profile.html", person=person, posts=posts)
+
+
 @app.route("/profile", methods=["GET", "POST"])
 @login_required
 def profile():
@@ -330,7 +349,7 @@ def profile():
         user.bio = request.form.get("bio", "")[:500]
         user.phone = request.form.get("phone", "")[:50]
         user.country = request.form.get("country", "")[:100]
-        new_password = request.form.get("new_password", "")
+        try:\n            uploaded_avatar = safe_upload(request.files.get("profile_image"), image=True)\n            if uploaded_avatar:\n                user.profile_image = uploaded_avatar\n        except ValueError as exc:\n            flash(str(exc))\n            return redirect(url_for("profile"))\n        new_password = request.form.get("new_password", "")
         if new_password:
             if len(new_password) < 8:
                 flash("New password must be at least 8 characters.")
