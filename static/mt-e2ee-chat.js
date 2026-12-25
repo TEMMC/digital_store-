@@ -8,17 +8,20 @@
   if (!userId || !window.crypto || !crypto.subtle || !window.indexedDB) return;
 
   const DB_NAME = "mt-digital-store-chat-v1";
-  const DB_VERSION = 1;
+  const DB_VERSION = 2;
   const ID_STORE = "identity";
   const MSG_STORE = "messages";
+  const IDENTITY_ID = "self-v2";
   const csrf = document.querySelector('meta[name="csrf-token"]')?.content || "";
   const encoder = new TextEncoder();
   const decoder = new TextDecoder();
+  // v2 gets a fresh device registration because older builds generated an
+  // ECDH private key without the deriveBits usage required by this protocol.
   const deviceId = (() => {
-    let id = localStorage.getItem("mt-chat-device-id");
+    let id = localStorage.getItem("mt-chat-device-id-v2");
     if (!id) {
       id = crypto.randomUUID();
-      localStorage.setItem("mt-chat-device-id", id);
+      localStorage.setItem("mt-chat-device-id-v2", id);
     }
     return id;
   })();
@@ -50,7 +53,7 @@
       transaction.onabort = () => reject(transaction.error || new Error("Local chat storage failed"));
     }));
   }
-  const getIdentityLocal = () => tx(ID_STORE, "readonly", s => s.get("self"));
+  const getIdentityLocal = () => tx(ID_STORE, "readonly", s => s.get(IDENTITY_ID));
   const putIdentityLocal = value => tx(ID_STORE, "readwrite", s => s.put(value));
   const getMessage = id => tx(MSG_STORE, "readonly", s => s.get(id));
   const putMessage = value => tx(MSG_STORE, "readwrite", s => s.put(value));
@@ -79,11 +82,12 @@
     identityPromise = (async () => {
       let local = await getIdentityLocal();
       if (!local) {
+        // deriveBits is required below to feed the shared secret into HKDF.
         const pair = await crypto.subtle.generateKey(
-          {name:"ECDH", namedCurve:"P-256"}, false, ["deriveKey"]
+          {name:"ECDH", namedCurve:"P-256"}, false, ["deriveBits"]
         );
         const publicBytes = await crypto.subtle.exportKey("spki", pair.publicKey);
-        local = {id:"self", privateKey:pair.privateKey, publicKey:b64(publicBytes)};
+        local = {id:IDENTITY_ID, privateKey:pair.privateKey, publicKey:b64(publicBytes)};
         await putIdentityLocal(local);
       }
       const server = await api("/api/v2/chat/identity?device_id=" + encodeURIComponent(deviceId));
@@ -124,7 +128,7 @@
     return {iv:b64(iv), ciphertext:b64(ciphertext)};
   }
   async function decryptEnvelope(envelope) {
-    const local = await ensureIdentity();
+    await ensureIdentity();
     const key = await sharedKey(envelope.sender_public_key, envelope.conversation_id);
     const plaintext = await crypto.subtle.decrypt(
       {name:"AES-GCM", iv:fromB64(envelope.iv),
@@ -191,7 +195,7 @@
   }
 
   async function pollInbox() {
-    const local = await ensureIdentity();
+    await ensureIdentity();
     const result = await api("/api/v2/chat/inbox?device_id=" + encodeURIComponent(deviceId));
     const acknowledged = [];
     for (const envelope of result.messages || []) {
@@ -242,10 +246,6 @@
     }
   }
 
-  function currentConversation() {
-    const box = document.querySelector("[data-chat-container]");
-    return box ? box.dataset.conversationId : null;
-  }
   function renderCurrent() {
     const box = document.querySelector("[data-chat-container]");
     if (!box) return;
