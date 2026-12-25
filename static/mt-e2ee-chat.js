@@ -280,6 +280,47 @@
     }).catch(error => console.warn("Could not render local chat history", error));
   }
 
+  async function renderLocalConversationList() {
+    const root = document.querySelector("[data-local-conversations]");
+    if (!root) return;
+    const messages = await allMessages();
+    const latest = new Map();
+    for (const message of messages) {
+      const previous = latest.get(message.conversation_id);
+      if (!previous || String(message.created_at) > String(previous.created_at)) {
+        latest.set(message.conversation_id, message);
+      }
+    }
+    const people = new Map();
+    document.querySelectorAll('a[href^="/messages/"]').forEach(link => {
+      const match = link.getAttribute("href").match(/^\\/messages\\/(\\d+)$/);
+      if (match) people.set(Number(match[1]), link.querySelector("strong")?.textContent || ("Member " + match[1]));
+    });
+    root.replaceChildren();
+    const entries = Array.from(latest.values()).sort((a,b) =>
+      String(b.created_at).localeCompare(String(a.created_at)));
+    for (const message of entries) {
+      const group = message.conversation_id === "group:MT Group";
+      const parts = message.conversation_id.split(":");
+      const peerId = group ? 0 : Number(parts[1] === String(userId) ? parts[2] : parts[1]);
+      const link = document.createElement("a");
+      link.className = "contact-row";
+      link.href = group ? "/mt-group" : ("/messages/" + peerId);
+      const avatar = document.createElement("span");
+      avatar.className = "avatar";
+      const title = group ? "MT Group" : (people.get(peerId) || ("Member " + peerId));
+      avatar.textContent = title.slice(0,1).toUpperCase();
+      const details = document.createElement("span");
+      const name = document.createElement("strong");
+      name.textContent = title;
+      const preview = document.createElement("small");
+      preview.textContent = String(message.body || "").slice(0,55);
+      details.append(name, preview);
+      link.append(avatar, details);
+      root.append(link);
+    }
+  }
+
   async function start() {
     try {
       await ensureIdentity();
@@ -305,6 +346,7 @@
         });
       }
       await importLegacyLocalHistory();
+      await renderLocalConversationList();
       renderCurrent();
       await pollInbox();
       renderCurrent();
@@ -312,6 +354,7 @@
         if (document.visibilityState !== "visible") return;
         try {
           await pollInbox();
+          await renderLocalConversationList();
           renderCurrent();
         } catch (error) {
           console.warn("MT chat sync paused:", error);
@@ -319,7 +362,7 @@
       }, 5000);
       document.addEventListener("visibilitychange", async () => {
         if (document.visibilityState === "visible") {
-          try { await pollInbox(); renderCurrent(); } catch (_) {}
+          try { await pollInbox(); await renderLocalConversationList(); renderCurrent(); } catch (_) {}
         }
       });
     } catch (error) {
