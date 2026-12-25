@@ -196,6 +196,7 @@ def register(app, db, User, MTGroupMember, DirectMessage=None, MTGroupMessage=No
         for member_user_id, username, profile_image, bio, country in members:
             keys = ChatDeviceKey.query.filter_by(user_id=member_user_id).all()
             result.append({"user_id": member_user_id, "username": username,
+                           "profile_image": profile_image, "bio": bio, "country": country,
                            "devices": [{"device_id": key.device_id,
                                         "public_key": key.public_key} for key in keys]})
         return jsonify({"members": result})
