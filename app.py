@@ -574,22 +574,9 @@ def conversation(user_id):
     if other.id == current_user().id:
         abort(400)
     if request.method == "POST":
-        body = request.form.get("body", "").strip()
-        if not body or len(body) > 4000:
-            flash("Messages must contain 1–4,000 characters.")
-        else:
-            db.session.add(DirectMessage(sender_id=current_user().id, recipient_id=other.id, body=body))
-            notify(other.username, "New message", f"You received a message from {current_user().username}.")
-            db.session.commit()
+        flash("Messages are now sent through encrypted MT Chat. Please use the in-app composer.")
         return redirect(url_for("conversation", user_id=other.id))
-    uid = current_user().id
-    chat = DirectMessage.query.filter(db.or_(
-        db.and_(DirectMessage.sender_id == uid, DirectMessage.recipient_id == other.id),
-        db.and_(DirectMessage.sender_id == other.id, DirectMessage.recipient_id == uid)
-    )).order_by(DirectMessage.created_at.asc()).limit(300).all()
-    DirectMessage.query.filter_by(sender_id=other.id, recipient_id=uid, is_read=0).update({"is_read": 1})
-    db.session.commit()
-    return render_template("conversation.html", other=other, chat=chat)
+    return render_template("conversation.html", other=other, chat=[])
 
 @app.route("/mt-group", methods=["GET", "POST"])
 @login_required
@@ -607,16 +594,11 @@ def mt_group():
             db.session.commit()
             flash("You left MT Group.")
         elif action == "send" and member:
-            body = request.form.get("body", "").strip()
-            if body and len(body) <= 4000:
-                db.session.add(MTGroupMessage(user_id=user.id, group_name="MT Group", body=body))
-                db.session.commit()
+            flash("Messages are now sent through encrypted MT Chat. Please use the in-app composer.")
         return redirect(url_for("mt_group"))
-    chat = MTGroupMessage.query.filter_by(group_name="MT Group").order_by(MTGroupMessage.created_at.desc()).limit(150).all()
-    chat.reverse()
-    authors = {u.id: u for u in User.query.filter(User.id.in_([m.user_id for m in chat])).all()} if chat else {}
     member_count = MTGroupMember.query.filter_by(group_name="MT Group").count()
-    return render_template("mt_group.html", member=member, chat=chat, authors=authors, member_count=member_count)
+    return render_template("mt_group.html", member=member, chat=[], authors={},
+                           member_count=member_count)
 
 @app.route("/call/<int:user_id>", methods=["POST"])
 @login_required
