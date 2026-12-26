@@ -7,6 +7,16 @@ services:
     envVars:
       - key: SECRET_KEY
         generateValue: true
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: MT_ACCOUNT_DRIVE_REFRESH_TOKEN
+        sync: false
+      - key: MT_CONTENT_DRIVE_REFRESH_TOKEN
+        sync: false
+      - key: MT_CLOUD_ENCRYPTION_KEY
+        sync: false
       - key: MT_HTTPS
         value: "1"
       - key: MT_BIND_HOST
