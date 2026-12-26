@@ -27,11 +27,16 @@ ACCOUNT_FIELDS = (
 )
 
 
+def _account_refresh_token():
+    # Legacy GOOGLE_REFRESH_TOKEN remains a migration fallback only.
+    return os.environ.get("MT_ACCOUNT_DRIVE_REFRESH_TOKEN") or os.environ.get("GOOGLE_REFRESH_TOKEN")
+
+
 def _configured():
-    return all(os.environ.get(k) for k in (
-        "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET",
-        "GOOGLE_REFRESH_TOKEN", "MT_CLOUD_ENCRYPTION_KEY"
-    ))
+    return all((os.environ.get("GOOGLE_CLIENT_ID"),
+                os.environ.get("GOOGLE_CLIENT_SECRET"),
+                _account_refresh_token(),
+                os.environ.get("MT_CLOUD_ENCRYPTION_KEY")))
 
 
 def _cipher():
@@ -48,7 +53,7 @@ def _service():
     from googleapiclient.discovery import build
     credentials = Credentials(
         token=None,
-        refresh_token=os.environ["GOOGLE_REFRESH_TOKEN"],
+        refresh_token=_account_refresh_token(),
         token_uri="https://oauth2.googleapis.com/token",
         client_id=os.environ["GOOGLE_CLIENT_ID"],
         client_secret=os.environ["GOOGLE_CLIENT_SECRET"],
