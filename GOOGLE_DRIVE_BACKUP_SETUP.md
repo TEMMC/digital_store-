@@ -27,6 +27,15 @@ client secret or refresh token in the APK, source code, GitHub commits, or chat.
 6. Keep the client ID and client secret private. The same client ID/secret pair
    is used to exchange both accounts' refresh tokens.
 
+**Important publishing note:** If the OAuth consent screen is External and left in
+Testing, Google expires authorizations and refresh tokens for non-basic Drive
+scopes after seven days. Before relying on unattended backups, publish the
+consent screen to Production and complete any Google verification that applies
+to the requested Drive scopes. Do not treat a test-mode refresh token as a
+permanent production credential. See Google's
+[app audience guidance](https://support.google.com/cloud/answer/15549945) and
+[OAuth token documentation](https://developers.google.com/identity/protocols/oauth2).
+
 ## 2. Authorize account storage
 
 1. Open Google OAuth Playground in a browser.
