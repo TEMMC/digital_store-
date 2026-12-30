@@ -9,6 +9,7 @@ check_password_hash
 )
 
 from supabase import create_client
+from mtds_google_drive_oauth import create_google_drive_blueprint
 
 from datetime import datetime
 
@@ -91,6 +92,9 @@ app.config["SQLALCHEMY_DATABASE_URI"] = DATABASE_URL
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 
 db = SQLAlchemy(app)
+
+# Central Google Drive OAuth for MTDS account, messaging, and product storage.
+app.register_blueprint(create_google_drive_blueprint(db))
 
 #=====================
 
