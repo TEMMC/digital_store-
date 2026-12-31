@@ -72,24 +72,33 @@ def supabase_enabled():
 
 #=====================
 
-DATABASE_URL = os.environ.get("DATABASE_URL")
+DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
 
-#PostgreSQL URL fix
-
-if DATABASE_URL and DATABASE_URL.startswith("postgres://"):
-           DATABASE_URL = DATABASE_URL.replace(
-                "postgres://",
-                "postgresql://",
-               1
-        )
-
-#Local fallback
-
+# Render must never silently fall back to an ephemeral SQLite database.
+# SQLite remains available for local development only.
 if not DATABASE_URL:
-      DATABASE_URL = "sqlite:///store.db"
+    if os.environ.get("RENDER"):
+        raise RuntimeError(
+            "DATABASE_URL is required on Render. Configure the Supabase "
+            "PostgreSQL connection string before deploying."
+        )
+    DATABASE_URL = "sqlite:///store.db"
+
+# Use psycopg 3 explicitly for PostgreSQL and require TLS for remote databases.
+if DATABASE_URL.startswith("postgres://"):
+    DATABASE_URL = "postgresql+psycopg://" + DATABASE_URL[len("postgres://"):]
+elif DATABASE_URL.startswith("postgresql://"):
+    DATABASE_URL = "postgresql+psycopg://" + DATABASE_URL[len("postgresql://"):]
+
+if DATABASE_URL.startswith("postgresql+psycopg://") and "sslmode=" not in DATABASE_URL:
+    DATABASE_URL += ("&" if "?" in DATABASE_URL else "?") + "sslmode=require"
 
 app.config["SQLALCHEMY_DATABASE_URI"] = DATABASE_URL
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
+app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {
+    "pool_pre_ping": True,
+    "pool_recycle": 300,
+}
 
 db = SQLAlchemy(app)
 
@@ -117,7 +126,7 @@ exist_ok=True
 
 app.config["UPLOAD_FOLDER"] = UPLOAD_FOLDER
 
-print("Database:", DATABASE_URL)
+print("Database dialect:", "postgresql" if DATABASE_URL.startswith("postgresql+") else "sqlite")
 print("Upload Folder:", UPLOAD_FOLDER)
 print("Supabase Enabled:", supabase_enabled())
 
@@ -665,9 +674,18 @@ def debug():
     return f"Products: {Product.query.count()}"
 
 
-@app.route("/dbinfo")
-def dbinfo():
-    return app.config["SQLALCHEMY_DATABASE_URI"]
+@app.route("/healthz")
+def healthz():
+    from sqlalchemy import text
+    from flask import jsonify
+
+    try:
+        with db.engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+        return jsonify({"status": "ok", "database": db.engine.dialect.name}), 200
+    except Exception:
+        app.logger.exception("Database health check failed")
+        return jsonify({"status": "unavailable"}), 503
 # =====================
 # RUN APP
 # =====================
