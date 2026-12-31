@@ -269,7 +269,7 @@ class Product(db.Model):
 
     name = db.Column(db.String(200), nullable=False)
     description = db.Column(db.Text)
-    price = db.Column(db.Float, default=0)
+    price = db.Column(db.Numeric(12, 2), default=0)
     is_free = db.Column(db.Integer, default=0)
 
     category = db.Column(db.String(100))
@@ -284,7 +284,7 @@ class Product(db.Model):
     views = db.Column(db.Integer, default=0)
     downloads = db.Column(db.Integer, default=0)
 
-    rating = db.Column(db.Float, default=0)
+    rating = db.Column(db.Numeric(4, 2), default=0)
     rating_count = db.Column(db.Integer, default=0)
 
     featured = db.Column(db.Integer, default=0)
@@ -342,6 +342,7 @@ class OrderItem(db.Model):
 
 
 class ProductReview(db.Model):
+    __table_args__ = (db.UniqueConstraint("product_id", "user_id", name="product_review_one_per_user"),)
     id = db.Column(db.Integer, primary_key=True)
     product_id = db.Column(db.Integer, db.ForeignKey("product.id", ondelete="CASCADE"), nullable=False, index=True)
     user_id = db.Column(db.Integer, db.ForeignKey("user.id", ondelete="CASCADE"), nullable=False, index=True)
