@@ -303,12 +303,51 @@ class News(db.Model):
 
 
 class Message(db.Model):
+    """Temporary E2EE envelope only. Plaintext chat history is never stored here."""
     id = db.Column(db.Integer, primary_key=True)
-    sender = db.Column(db.String(100))
-    receiver = db.Column(db.String(100))
-    message = db.Column(db.Text)
-    is_read = db.Column(db.Integer, default=0)
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    conversation_id = db.Column(db.String(128), nullable=False, index=True)
+    sender = db.Column(db.String(100), nullable=False)
+    receiver = db.Column(db.String(100), nullable=False)
+    ciphertext = db.Column(db.Text, nullable=False)
+    nonce = db.Column(db.String(128), nullable=False)
+    key_version = db.Column(db.Integer, nullable=False, default=1)
+    expires_at = db.Column(db.DateTime, nullable=False, index=True)
+    acknowledged_at = db.Column(db.DateTime)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+
+class Order(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    buyer_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
+    status = db.Column(db.String(30), nullable=False, default="pending")
+    currency = db.Column(db.String(3), nullable=False, default="USD")
+    subtotal = db.Column(db.Numeric(12, 2), nullable=False, default=0)
+    total = db.Column(db.Numeric(12, 2), nullable=False, default=0)
+    payment_provider = db.Column(db.String(50))
+    payment_reference = db.Column(db.String(200), unique=True)
+    payment_status = db.Column(db.String(30), nullable=False, default="unpaid")
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class OrderItem(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    order_id = db.Column(db.Integer, db.ForeignKey("order.id", ondelete="CASCADE"), nullable=False, index=True)
+    product_id = db.Column(db.Integer, db.ForeignKey("product.id"), nullable=False, index=True)
+    seller_username = db.Column(db.String(100), nullable=False)
+    product_name = db.Column(db.String(200), nullable=False)
+    unit_price = db.Column(db.Numeric(12, 2), nullable=False)
+    quantity = db.Column(db.Integer, nullable=False, default=1)
+    line_total = db.Column(db.Numeric(12, 2), nullable=False)
+
+
+class ProductReview(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    product_id = db.Column(db.Integer, db.ForeignKey("product.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id", ondelete="CASCADE"), nullable=False, index=True)
+    rating = db.Column(db.Integer, nullable=False)
+    review = db.Column(db.Text)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
 
 class Notification(db.Model):
