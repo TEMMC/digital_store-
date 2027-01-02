@@ -1,7 +1,6 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
-    id("com.chaquo.python")
 }
 
 android {
@@ -28,21 +27,3 @@ android {
     sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/marketplaceAssets"))
 }
 
-chaquopy {
-    defaultConfig {
-        buildPython(System.getenv("CHAQUOPY_BUILD_PYTHON") ?: "python3.11")
-        version = "3.11"
-        pip {
-            install("Flask==3.1.3")
-            install("Flask-SQLAlchemy==3.1.1")
-        }
-    }
-}
-
-val bundleMarketplace by tasks.registering(Copy::class) {
-    from(rootProject.file("app.py")) { into("marketplace") }
-    from(rootProject.file("templates")) { into("marketplace/templates") }
-    from(rootProject.file("static")) { into("marketplace/static") }
-    into(layout.buildDirectory.dir("generated/marketplaceAssets"))
-}
-tasks.named("preBuild").configure { dependsOn(bundleMarketplace) }
