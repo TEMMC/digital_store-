@@ -718,7 +718,7 @@ def add():
             flash("Product could not be saved. Please try again.")
             return redirect("/add")
 
-    return render_template("add.html")
+    return render_template("add.html", categories=DEFAULT_CATEGORIES)
 
 @app.route("/edit/<int:product_id>", methods=["GET", "POST"])
 def edit_product(product_id):
