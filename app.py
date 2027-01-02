@@ -7,6 +7,11 @@ from werkzeug.security import (
 generate_password_hash,
 check_password_hash
 )
+from werkzeug.datastructures import FileStorage
+from cryptography.fernet import Fernet
+
+import io
+import json
 
 from supabase import create_client
 from mtds_google_drive_oauth import create_google_drive_blueprint
@@ -483,27 +488,58 @@ def register():
             )
 
             db.session.add(user)
-            db.session.commit()
+            # Assign the server-side PostgreSQL ID before creating the Drive backup.
+            db.session.flush()
 
-            flash(
-                "Account created successfully"
+            # Account records are stored in PostgreSQL and an encrypted backup is
+            # required in the central account Drive before registration succeeds.
+            backup_key = os.getenv("MT_CLOUD_ENCRYPTION_KEY", "").strip()
+            if not backup_key:
+                raise DriveStorageError("Central account backup is not configured.")
+
+            account_record = {
+                "schema_version": 1,
+                "user_id": user.id,
+                "username": user.username,
+                "email": user.email,
+                "phone": user.phone,
+                "password_hash": user.password,
+                "role": user.role,
+                "bio": user.bio,
+                "country": user.country,
+                "profile_image": user.profile_image,
+                "verified": user.verified,
+                "created_at": user.created_at.isoformat() if user.created_at else None,
+            }
+            encrypted_backup = Fernet(backup_key.encode("ascii")).encrypt(
+                json.dumps(account_record, separators=(",", ":")).encode("utf-8")
+            )
+            backup_file = FileStorage(
+                stream=io.BytesIO(encrypted_backup),
+                filename=f"mtds-account-{user.id}.enc",
+                content_type="application/octet-stream",
+            )
+            drive_record = drive_storage.upload(
+                "account", backup_file, "Encrypted MTDS account backup"
             )
 
+            try:
+                db.session.commit()
+            except Exception:
+                db.session.rollback()
+                try:
+                    drive_storage.delete("account", drive_record["id"])
+                except DriveStorageError:
+                    app.logger.warning("Could not remove an orphaned account backup from Drive.")
+                raise
+
+            flash("Account created online and securely backed up to central Google Drive.")
             return redirect("/login")
 
-        except Exception as e:
-
+        except Exception:
             db.session.rollback()
-
-            print(
-                "Registration error:",
-                str(e)
-            )
-
-            flash(
-                "Registration failed. Please try again."
-            )
-
+            app.logger.exception("Online account registration or Drive backup failed")
+            flash("Account was not created. The online database and central account Drive must both be available.")
             return redirect("/register")
 
     return render_template("register.html")
