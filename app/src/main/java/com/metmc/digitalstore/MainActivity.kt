@@ -2,7 +2,6 @@ package com.metmc.digitalstore
 
 import android.app.Activity
 import android.app.DownloadManager
-import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -21,18 +20,13 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
-import com.chaquo.python.Python
-import com.chaquo.python.android.AndroidPlatform
-import java.io.File
-import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
     private lateinit var webView: WebView
     private lateinit var progress: ProgressBar
     private lateinit var status: TextView
     private val worker = Executors.newSingleThreadExecutor()
-    private val localUrl = "http://127.0.0.1:8765/"
-    private val remoteUrl = BuildConfig.REMOTE_SERVER_URL.trim()
+    private val remoteUrl = BuildConfig.REMOTE_SERVER_URL.trim().trimEnd('/')
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -40,10 +34,7 @@ class MainActivity : Activity() {
         window.navigationBarColor = android.graphics.Color.rgb(10, 16, 14)
         buildInterface()
         configureWebView()
-        if (savedInstanceState != null && webView.restoreState(savedInstanceState) != null) {
-            return
-        }
-        startLocalMarketplace()
+        connectToOnlineServer()
     }
 
     private fun buildInterface() {
@@ -63,7 +54,7 @@ class MainActivity : Activity() {
             typeface = android.graphics.Typeface.DEFAULT_BOLD
         }
         status = TextView(this).apply {
-            text = "Starting on-device marketplace…"
+            text = "Connecting to MTDS online server…"
             textSize = 12f
             setTextColor(android.graphics.Color.LTGRAY)
             setPadding(16, 5, 16, 8)
@@ -106,7 +97,6 @@ class MainActivity : Activity() {
             override fun onProgressChanged(view: WebView?, newProgress: Int) {
                 progress.progress = newProgress
                 progress.visibility = if (newProgress in 1..99) View.VISIBLE else View.GONE
-                if (newProgress == 100) status.text = "Marketplace ready · hosted on this phone"
             }
         }
         webView.webViewClient = object : WebViewClient() {
@@ -130,9 +120,14 @@ class MainActivity : Activity() {
                 }
                 return uri.scheme != "http" && uri.scheme != "https"
             }
+            override fun onPageFinished(view: WebView?, url: String?) {
+                if (url != null && url.startsWith(remoteUrl)) {
+                    status.text = "Connected to MTDS online server"
+                }
+            }
             override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
                 if (request?.isForMainFrame == true) {
-                    status.text = "Marketplace server error — tap refresh"
+                    status.text = "Cannot reach MTDS online server — check internet and tap here to retry"
                 }
             }
         }
@@ -157,82 +152,16 @@ class MainActivity : Activity() {
         })
     }
 
-    private fun startLocalMarketplace() {
-        if (remoteUrl.isNotBlank()) {
-            status.text = "Connecting to MT Digital Store server…"
-            webView.loadUrl(remoteUrl + "/")
+    private fun connectToOnlineServer() {
+        status.setOnClickListener {
+            connectToOnlineServer()
+        }
+        if (!remoteUrl.startsWith("https://")) {
+            status.text = "Online server URL is not configured securely"
             return
         }
-        status.text = "Preparing the marketplace files…"
-        worker.execute {
-            try {
-                val root = File(filesDir, "marketplace")
-                val uploads = File(filesDir, "marketplace-uploads")
-                root.mkdirs()
-                uploads.mkdirs()
-                copyAssetFolder("marketplace", root)
-
-                if (!Python.isStarted()) Python.start(AndroidPlatform(applicationContext))
-                val secretPrefs = getSharedPreferences("mt_store_server", Context.MODE_PRIVATE)
-                var secret = secretPrefs.getString("flask_secret", null)
-                if (secret.isNullOrBlank()) {
-                    secret = java.util.UUID.randomUUID().toString() + java.util.UUID.randomUUID()
-                    secretPrefs.edit().putString("flask_secret", secret).apply()
-                }
-                val database = File(filesDir, "mt-digital-store.db")
-                Python.getInstance().getModule("mt_server").callAttr(
-                    "start",
-                    root.absolutePath,
-                    database.absolutePath,
-                    uploads.absolutePath,
-                    secret
-                )
-                runOnUiThread {
-                    if (!isFinishing) {
-                        status.text = "Local server running · opening your marketplace…"
-                        webView.loadUrl(localUrl)
-                    }
-                }
-            } catch (e: Exception) {
-                runOnUiThread {
-                    status.text = "Could not start marketplace: ${e.localizedMessage}"
-                    Toast.makeText(
-                        this,
-                        "Local server failed to start: ${e.localizedMessage}",
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-            }
-        }
-    }
-
-    private fun copyAssetFolder(assetPath: String, destination: File) {
-        destination.mkdirs()
-        val children = assets.list(assetPath) ?: return
-        if (children.isEmpty()) {
-            assets.open(assetPath).use { input ->
-                destination.outputStream().use { output -> input.copyTo(output) }
-            }
-            return
-        }
-        for (child in children) {
-            val childAsset = "$assetPath/$child"
-            val childFile = File(destination, child)
-            val nested = assets.list(childAsset)
-            if (nested != null && nested.isNotEmpty()) {
-                copyAssetFolder(childAsset, childFile)
-            } else {
-                assets.open(childAsset).use { input ->
-                    childFile.parentFile?.mkdirs()
-                    childFile.outputStream().use { output -> input.copyTo(output) }
-                }
-            }
-        }
-    }
-
-    override fun onSaveInstanceState(outState: Bundle) {
-        webView.saveState(outState)
-        super.onSaveInstanceState(outState)
+        status.text = "Connecting to MTDS online server…"
+        webView.loadUrl("$remoteUrl/")
     }
 
     @Deprecated("Deprecated in Android")
@@ -246,7 +175,6 @@ class MainActivity : Activity() {
             webView.stopLoading()
             webView.destroy()
         }
-        worker.shutdown()
         super.onDestroy()
     }
 }
