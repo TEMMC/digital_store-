@@ -406,11 +406,18 @@ def home():
             Product.name.contains(search)
         )
 
-    products = products.all()\n\n    seller_profile = User.query.filter_by(username=session.get("user")).first() if session.get("user") else None\n    creator_products = Product.query.filter_by(seller=session.get("user")).order_by(Product.created_at.desc()).all() if session.get("role") == "seller" else []\n    categories = DEFAULT_CATEGORIES
+    products = products.all()
+
+    seller_profile = User.query.filter_by(username=session.get("user")).first() if session.get("user") else None
+    creator_products = Product.query.filter_by(seller=session.get("user")).order_by(Product.created_at.desc()).all() if session.get("role") == "seller" else []
+    categories = DEFAULT_CATEGORIES
 
     return render_template(
         "index.html",
-        products=products,\n        categories=categories,\n        creator_products=creator_products,\n        seller_profile=seller_profile
+        products=products,
+        categories=categories,
+        creator_products=creator_products,
+        seller_profile=seller_profile
     )
 
 #=====================
@@ -636,7 +643,10 @@ def add():
         file_url = request.form.get("file_url", "").strip()
         image_url = request.form.get("image_url", "").strip()
 
-        physical = request.form.get("physical_product") == "on"\n        if not physical and (not uploaded_file or not uploaded_file.filename) and not file_url:\n            flash("Choose a digital product file, or mark this as a physical product.")\n            return redirect("/add")
+        physical = request.form.get("physical_product") == "on"
+        if not physical and (not uploaded_file or not uploaded_file.filename) and not file_url:
+            flash("Choose a digital product file, or mark this as a physical product.")
+            return redirect("/add")
         try:
             price = float(request.form.get("price", 0) or 0)
             if price < 0:
@@ -657,7 +667,8 @@ def add():
 
         uploaded_ids = []
         try:
-            if uploaded_file and uploaded_file.filename:\n                stored = drive_storage.upload("products", uploaded_file, "MTDS product download")
+            if uploaded_file and uploaded_file.filename:
+                stored = drive_storage.upload("products", uploaded_file, "MTDS product download")
                 uploaded_ids.append(stored["id"])
                 file_url = "gdrive:" + stored["id"]
             if uploaded_image and uploaded_image.filename:
@@ -665,11 +676,18 @@ def add():
                 uploaded_ids.append(stored_image["id"])
                 image_url = "/drive-file/" + stored_image["id"]
 
-            product = Product(\n                name=request.form.get("name", "").strip(),\n                description=request.form.get("description", ""),\n                price=sale_price,\n                original_price=original_price,\n                discount_percent=discount,\n                location_address=request.form.get("location_address", "").strip(),
+            product = Product(
+                name=request.form.get("name", "").strip(),
+                description=request.form.get("description", ""),
+                price=sale_price,
+                original_price=original_price,
+                discount_percent=discount,
+                location_address=request.form.get("location_address", "").strip(),
                 is_free=1 if is_free else 0,
                 category=request.form.get("category"),
                 seller=session["user"],
-                file_path=file_url or "physical:listing",\n                image_path=image_url,
+                file_path=file_url or "physical:listing",
+                image_path=image_url,
             )
             if not product.name:
                 raise ValueError("Product name is required.")
@@ -764,7 +782,10 @@ def product(product_id):
     product.views = (product.views or 0) + 1
     db.session.commit()
 
-    seller_user = User.query.filter_by(username=product.seller).first()\n    trust_count = SellerTrust.query.filter_by(seller_id=seller_user.id).count() if seller_user else 0\n    already_trusted = bool(seller_user and session.get("user_id") and SellerTrust.query.filter_by(seller_id=seller_user.id, endorser_id=session["user_id"]).first())\n    return render_template("product.html", product=product, seller_user=seller_user, trust_count=trust_count, already_trusted=already_trusted)
+    seller_user = User.query.filter_by(username=product.seller).first()
+    trust_count = SellerTrust.query.filter_by(seller_id=seller_user.id).count() if seller_user else 0
+    already_trusted = bool(seller_user and session.get("user_id") and SellerTrust.query.filter_by(seller_id=seller_user.id, endorser_id=session["user_id"]).first())
+    return render_template("product.html", product=product, seller_user=seller_user, trust_count=trust_count, already_trusted=already_trusted)
 
 # =====================
 # DOWNLOAD PRODUCT
@@ -855,7 +876,19 @@ def delete(product_id):
 
 #=====================
 
-with app.app_context():\n       db.create_all()\n       # Additive compatibility migration for existing PostgreSQL installations.\n       from sqlalchemy import inspect, text\n       columns = {c["name"] for c in inspect(db.engine).get_columns("product")}\n       for name, ddl in {\n           "original_price": "NUMERIC(12, 2) DEFAULT 0",\n           "discount_percent": "INTEGER DEFAULT 0",\n           "location_address": "VARCHAR(500)",\n       }.items():\n           if name not in columns:\n               db.session.execute(text(f"ALTER TABLE product ADD COLUMN {name} {ddl}"))\n       db.session.commit()
+with app.app_context():
+       db.create_all()
+       # Additive compatibility migration for existing PostgreSQL installations.
+       from sqlalchemy import inspect, text
+       columns = {c["name"] for c in inspect(db.engine).get_columns("product")}
+       for name, ddl in {
+           "original_price": "NUMERIC(12, 2) DEFAULT 0",
+           "discount_percent": "INTEGER DEFAULT 0",
+           "location_address": "VARCHAR(500)",
+       }.items():
+           if name not in columns:
+               db.session.execute(text(f"ALTER TABLE product ADD COLUMN {name} {ddl}"))
+       db.session.commit()
 
 # =====================
 # DEBUG ROUTES
