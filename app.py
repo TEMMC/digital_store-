@@ -1,5 +1,5 @@
 from flask import Flask, render_template, request, redirect
-from flask import session, flash, send_from_directory
+from flask import session, flash, send_from_directory, Response
 from flask_sqlalchemy import SQLAlchemy
 
 from werkzeug.utils import secure_filename
@@ -10,6 +10,7 @@ check_password_hash
 
 from supabase import create_client
 from mtds_google_drive_oauth import create_google_drive_blueprint
+from mtds_google_drive_storage import GoogleDriveStorage, DriveStorageError
 
 from datetime import datetime
 
@@ -104,6 +105,7 @@ db = SQLAlchemy(app)
 
 # Central Google Drive OAuth for MTDS account, messaging, and product storage.
 app.register_blueprint(create_google_drive_blueprint(db))
+drive_storage = GoogleDriveStorage(db)
 
 #=====================
 
@@ -578,56 +580,74 @@ def logout():
 
 @app.route("/add", methods=["GET", "POST"])
 def add():
-
     if "user" not in session:
         return redirect("/login")
-
     if session.get("role") != "seller":
-        return "Access denied (seller only)"
+        return "Access denied (seller only)", 403
 
     if request.method == "POST":
-
         is_free = request.form.get("is_free") == "on"
-
+        uploaded_file = request.files.get("product_file")
+        uploaded_image = request.files.get("product_image")
         file_url = request.form.get("file_url", "").strip()
         image_url = request.form.get("image_url", "").strip()
 
-        if not file_url:
-            flash("File URL is required")
+        if (not uploaded_file or not uploaded_file.filename) and not file_url:
+            flash("Choose a product file or provide an existing download URL.")
             return redirect("/add")
-
-        # =====================
-        # PRICE HANDLING (FIXED)
-        # =====================
         try:
             price = float(request.form.get("price", 0) or 0)
+            if price < 0:
+                raise ValueError
         except ValueError:
             flash("Invalid price")
             return redirect("/add")
-
         price = 0 if is_free else price
 
-        # =====================
-        # CREATE PRODUCT
-        # =====================
-        product = Product(
-            name=request.form.get("name"),
-            description=request.form.get("description"),
-            price=price,
-            is_free=1 if is_free else 0,
-            category=request.form.get("category"),
-            seller=session["user"],
-            file_path=file_url,
-            image_path=image_url
-        )
+        uploaded_ids = []
+        try:
+            if uploaded_file and uploaded_file.filename:
+                stored = drive_storage.upload("products", uploaded_file, "MTDS product download")
+                uploaded_ids.append(stored["id"])
+                file_url = "gdrive:" + stored["id"]
+            if uploaded_image and uploaded_image.filename:
+                stored_image = drive_storage.upload("products", uploaded_image, "MTDS product image")
+                uploaded_ids.append(stored_image["id"])
+                image_url = "/drive-file/" + stored_image["id"]
 
-        db.session.add(product)
-        db.session.commit()
-
-        flash("Product added successfully")
-        return redirect("/")
+            product = Product(
+                name=request.form.get("name", "").strip(),
+                description=request.form.get("description", ""),
+                price=price,
+                is_free=1 if is_free else 0,
+                category=request.form.get("category"),
+                seller=session["user"],
+                file_path=file_url,
+                image_path=image_url,
+            )
+            if not product.name:
+                raise ValueError("Product name is required.")
+            db.session.add(product)
+            db.session.commit()
+            flash("Product added successfully.")
+            return redirect("/")
+        except (DriveStorageError, ValueError) as exc:
+            db.session.rollback()
+            for file_id in uploaded_ids:
+                try:
+                    drive_storage.delete("products", file_id)
+                except DriveStorageError:
+                    app.logger.warning("Could not clean up an unreferenced Drive upload.")
+            flash(str(exc))
+            return redirect("/add")
+        except Exception:
+            db.session.rollback()
+            app.logger.exception("Product creation failed")
+            flash("Product could not be saved. Please try again.")
+            return redirect("/add")
 
     return render_template("add.html")
+
 # =====================
 # VIEW SINGLE PRODUCT
 # =====================
@@ -651,20 +671,52 @@ def product(product_id):
 
 @app.route("/download/<int:product_id>")
 def download(product_id):
-
     product = Product.query.get(product_id)
-
     if not product:
         return "Not found", 404
-
     if not product.is_free:
         return "Paid product (coming soon)", 403
 
-    # increment downloads safely
     product.downloads = (product.downloads or 0) + 1
     db.session.commit()
 
+    if product.file_path.startswith("gdrive:"):
+        file_id = product.file_path.split(":", 1)[1]
+        try:
+            remote = drive_storage.download_response("products", file_id)
+            response = Response(
+                remote.iter_content(chunk_size=64 * 1024),
+                content_type=remote.headers.get("Content-Type", "application/octet-stream"),
+                direct_passthrough=True,
+            )
+            response.call_on_close(remote.close)
+            return response
+        except DriveStorageError as exc:
+            app.logger.warning("Product download unavailable: %s", str(exc))
+            return "Product file is temporarily unavailable.", 503
+
     return redirect(product.file_path)
+
+
+@app.route("/drive-file/<file_id>")
+def drive_product_image(file_id):
+    # Only files referenced by approved product records can be served publicly.
+    reference = "/drive-file/" + file_id
+    product = Product.query.filter_by(image_path=reference, approved=1).first()
+    if not product:
+        return "Not found", 404
+    try:
+        remote = drive_storage.download_response("products", file_id)
+        response = Response(
+            remote.iter_content(chunk_size=64 * 1024),
+            content_type=remote.headers.get("Content-Type", "application/octet-stream"),
+            direct_passthrough=True,
+        )
+        response.call_on_close(remote.close)
+        return response
+    except DriveStorageError:
+        return "Product image is temporarily unavailable.", 503
+
 #=====================
 
 #DELETE PRODUCT (SELLER ONLY)

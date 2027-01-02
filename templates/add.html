@@ -141,7 +141,7 @@
 <!-- ADD PRODUCT FORM -->
 <!-- ===================== -->
 
-<form method="POST">
+<form method="POST" enctype="multipart/form-data">
 
     <label>
         Product Name
@@ -231,18 +231,36 @@
     </label>
 
     <label>
-        Product Download URL
+        Product File (uploaded to MTDS Google Drive)
+    </label>
+
+    <input
+        type="file"
+        name="product_file"
+    >
+
+    <label>
+        Or Existing Product Download URL
     </label>
 
     <input
         type="url"
         name="file_url"
         placeholder="https://example.com/file.zip"
-        required
     >
 
     <label>
-        Product Image URL
+        Product Image (uploaded to MTDS Google Drive)
+    </label>
+
+    <input
+        type="file"
+        name="product_image"
+        accept="image/*"
+    >
+
+    <label>
+        Or Existing Product Image URL
     </label>
 
     <input
@@ -250,6 +268,11 @@
         name="image_url"
         placeholder="https://example.com/image.jpg"
     >
+
+    <p style="margin-top:12px;color:#555">
+        Uploaded product files and images are stored in the dedicated
+        database103mt@gmail.com Google Drive account.
+    </p>
 
     <button
         type="submit"
