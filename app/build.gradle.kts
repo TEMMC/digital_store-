@@ -24,6 +24,5 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
 
-    sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/marketplaceAssets"))
 }
 
