@@ -25,7 +25,6 @@ class MainActivity : Activity() {
     private lateinit var webView: WebView
     private lateinit var progress: ProgressBar
     private lateinit var status: TextView
-    private val worker = Executors.newSingleThreadExecutor()
     private val remoteUrl = BuildConfig.REMOTE_SERVER_URL.trim().trimEnd('/')
 
     override fun onCreate(savedInstanceState: Bundle?) {
