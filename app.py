@@ -660,6 +660,15 @@ def add():
             flash("Invalid price")
             return redirect("/add")
         price = 0 if is_free else price
+        try:
+            discount = int(request.form.get("discount_percent", "0") or 0)
+            if discount < 0 or discount > 95:
+                raise ValueError
+        except ValueError:
+            flash("Discount must be between 0 and 95 percent.")
+            return redirect("/add")
+        original_price = price if discount else None
+        price = round(price * (1 - discount / 100), 2)
 
         uploaded_ids = []
         try:
@@ -683,6 +692,8 @@ def add():
                 image_path=image_url,
                 address=request.form.get("address", "").strip(),
                 is_physical=is_physical,
+                discount_percent=discount,
+                original_price=original_price,
             )
             if not product.name:
                 raise ValueError("Product name is required.")
