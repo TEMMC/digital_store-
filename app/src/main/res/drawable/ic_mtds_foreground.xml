@@ -1,12 +1,30 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#07152F" android:pathData="M0,0h108v108h-108z"/>
-    <path android:fillColor="#087CF0" android:pathData="M18,36h72l-5,57h-62z"/>
-    <path android:fillColor="#07152F" android:pathData="M27,43h54l-4,42h-46z"/>
-    <path android:strokeColor="#00D9FF" android:strokeWidth="5" android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="M35,39v-8c0,-11 8,-19 19,-19s19,8 19,19v8"/>
-    <path android:fillColor="#FFFFFF" android:pathData="M28,53h7v29h-7z M35,53h8l8,15 8,-15h8v29h-7v-17l-9,16 -9,-16v17h-7z"/>
-    <path android:fillColor="#00D9FF" android:pathData="M67,53h22v6h-8v23h-7v-23h-7z"/>
-    <path android:strokeColor="#FFFFFF" android:strokeWidth="3" android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="M67,88h25l-3,8h-19z M73,88l-4,-10h-5 M76,92a3,3 0,1 0,0.1 0 M88,92a3,3 0,1 0,0.1 0"/>
-    <path android:fillColor="#00D9FF" android:pathData="M10,12h8v3h-8z M14,8h3v11h-3z M91,13h7v7h-7z M91,24h7v7h-7z"/>
+    <!-- Study: open book -->
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M9,18 C20,14 30,17 39,24 L39,47 C29,40 19,38 9,42 Z"/>
+    <path android:fillColor="#BCEFFF"
+        android:pathData="M42,24 C52,17 62,14 73,18 L73,42 C63,38 53,40 42,47 Z"/>
+    <path android:strokeColor="#087CF0" android:strokeWidth="2"
+        android:fillColor="#00000000" android:pathData="M41,24 L41,49"/>
+    <!-- News: page and headline lines -->
+    <path android:fillColor="#FFFFFF" android:pathData="M12,60h23v29h-23z"/>
+    <path android:fillColor="#087CF0" android:pathData="M16,65h15v4h-15z M16,73h15v2h-15z M16,78h12v2h-12z M16,83h14v2h-14z"/>
+    <!-- Shopping: central bag -->
+    <path android:fillColor="#087CF0" android:pathData="M35,49h43l-4,47h-35z"/>
+    <path android:strokeColor="#00D9FF" android:strokeWidth="5"
+        android:strokeLineCap="round" android:fillColor="#00000000"
+        android:pathData="M44,53v-8c0,-10 5,-16 13,-16s13,6 13,16v8"/>
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M44,66h6v20h-6z M51,66h6l7,11 7,-11h6v20h-6v-10l-7,10 -7,-10v10h-6z"/>
+    <!-- Talking: chat bubble -->
+    <path android:fillColor="#00D9FF"
+        android:pathData="M77,12h23v19h-9l-8,7v-7h-6z"/>
+    <path android:fillColor="#07152F"
+        android:pathData="M82,20h3v3h-3z M88,20h3v3h-3z M94,20h3v3h-3z"/>
+    <!-- Connected community accent -->
+    <path android:strokeColor="#00D9FF" android:strokeWidth="3"
+        android:strokeLineCap="round" android:fillColor="#00000000"
+        android:pathData="M82,65h14 M89,58v14"/>
 </vector>
