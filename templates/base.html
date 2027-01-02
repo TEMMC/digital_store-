@@ -171,9 +171,7 @@ nav{
 METMC Digital Store
 </div><nav>{% if session.get("user") %}
 
-<span>
-👤 {{ session["user"] }}
-</span>{% if session.get("role") == "seller" %}
+<a href="/profile" class="btn">👤 My Profile</a><span>{{ session["user"] }}</span>{% if session.get("role") == "seller" %}
 <a href="/add" class="btn">
 ➕ Upload Product
 </a>
