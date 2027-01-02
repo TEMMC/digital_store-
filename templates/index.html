@@ -199,7 +199,7 @@ font-weight:bold;
 margin-top:10px;
 }
 
-.delete-btn{
+.product-menu{float:right;position:relative}.product-menu summary{cursor:pointer;list-style:none;font-size:24px;color:#a5f3fc}.product-menu[open] .menu-items{display:block}.menu-items{display:none;position:absolute;right:0;z-index:5;min-width:130px;background:#0f172a;border:1px solid #64748b;border-radius:10px;padding:8px}.menu-items a,.menu-items button{display:block;width:100%;text-align:left;color:white;background:none;border:0;padding:8px;text-decoration:none}.new-tag{background:#06b6d4;color:#001}.discount-tag{background:#ef4444;color:white}.old-price{text-decoration:line-through;color:#f87171;font-size:15px;margin-right:8px}.sale-price{color:#4ade80}.seller-trust{color:#4ade80;font-size:13px}.delete-btn{
 display:block;
 width:100%;
 margin-top:8px;
@@ -246,7 +246,7 @@ color:white;
 <span>👤 {{ session["user"] }}</span>
 
 {% if session.get("role") == "seller" %}
-<a href="/add" class="btn">➕ Upload Product</a>
+<a href="/add" class="btn">🚀 Creator Studio</a><a href="/dashboard" class="btn">My Products</a>
 {% endif %}
 
 <a href="/logout">Logout</a>
@@ -304,19 +304,19 @@ Search
 </div>
 {% endif %}<div class="badge">
 {{ p.category }}
-</div><h3>{{ p.name }}</h3><p>
+</div><details class="product-menu"><summary>⋮</summary><div class="menu-items">{% if session.get("user") == p.seller %}<a href="/edit/{{ p.id }}">✎ Edit</a><form action="/delete/{{ p.id }}" method="POST"><button onclick="return confirm('Remove this product?')">🗑 Remove</button></form>{% endif %}</div></details>{% if p.created_at and (now is not defined or true) %}{% endif %}{% if p.discount_percent %}<span class="badge discount-tag">−{{ p.discount_percent }}% DISCOUNT</span>{% endif %}{% if p.created_at %}<span class="badge new-tag">NEW</span>{% endif %}<h3>{{ p.name }}</h3><p>
 {{ (p.description or "No description available")[:120] }}
 {% if p.description and p.description|length > 120 %}
 ...
 {% endif %}
 </p><div class="meta">
-👤 Seller: {{ p.seller }}
+👤 Seller: <a href="/seller/{{ p.seller }}">{{ p.seller }}</a> · <span class="seller-trust">✦ {{ seller_trust.get(p.seller, 0) }} trust</span>
 </div><div class="meta">
 📅 {{ p.created_at.strftime('%d %b %Y') if p.created_at else '' }}
 </div><div class="price">{% if p.is_free %}
 <span class="free">FREE</span>
 {% else %}
-${{ "%.2f"|format(p.price) }}
+{% if p.original_price and p.discount_percent %}<span class="old-price">${{ "%.2f"|format(p.original_price) }}</span><span class="sale-price">${{ "%.2f"|format(p.price) }}</span>{% else %}${{ "%.2f"|format(p.price) }}{% endif %}
 {% endif %}
 
 </div><div class="stats">
