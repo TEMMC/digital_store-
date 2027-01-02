@@ -14,7 +14,7 @@ android {
         targetSdk = 35
         versionCode = 6
         versionName = "3.3.0"
-        buildConfigField("String", "REMOTE_SERVER_URL", "\"${System.getenv("MT_REMOTE_SERVER_URL") ?: ""}\"")
+        buildConfigField("String", "REMOTE_SERVER_URL", "\"${System.getenv("MT_REMOTE_SERVER_URL") ?: "https://digital-store-5kvo.onrender.com"}\"")
         ndk { abiFilters += listOf("arm64-v8a") }
     }
 
