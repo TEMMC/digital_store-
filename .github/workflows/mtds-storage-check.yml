@@ -1,0 +1,26 @@
+name: MTDS storage integration checks
+
+on:
+  pull_request:
+    paths:
+      - "app.py"
+      - "mtds_google_drive_*.py"
+      - "templates/add.html"
+      - ".github/workflows/mtds-storage-check.yml"
+  push:
+    branches: [main]
+    paths:
+      - "app.py"
+      - "mtds_google_drive_*.py"
+      - "templates/add.html"
+
+jobs:
+  python-syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile application modules
+        run: python -m py_compile app.py mtds_google_drive_oauth.py mtds_google_drive_storage.py
