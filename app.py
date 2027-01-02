@@ -979,6 +979,55 @@ def delete(product_id):
     flash("Product deleted successfully")
     return redirect("/")
 
+
+# =====================
+# PROFILE SETTINGS
+# =====================
+@app.route("/profile", methods=["GET", "POST"])
+def profile_settings():
+    if "user_id" not in session:
+        return redirect("/login")
+    user = User.query.get_or_404(session["user_id"])
+    if request.method == "POST":
+        user.bio = request.form.get("bio", "").strip()[:1000]
+        user.country = request.form.get("country", "").strip()[:100]
+        photo = request.files.get("profile_image")
+        if photo and photo.filename:
+            if not photo.mimetype or not photo.mimetype.startswith("image/"):
+                flash("Please choose an image file.")
+                return redirect("/profile")
+            try:
+                stored = drive_storage.upload("account", photo, "MTDS profile picture")
+                user.profile_image = stored["id"]
+            except DriveStorageError:
+                app.logger.exception("Profile photo upload failed")
+                flash("Profile photo could not be uploaded. Please try again.")
+                return redirect("/profile")
+        if request.form.get("remove_profile_image") == "on":
+            user.profile_image = None
+        db.session.commit()
+        flash("Profile updated.")
+        return redirect("/profile")
+    return render_template("profile.html", profile_user=user)
+
+@app.route("/avatar/<int:user_id>")
+def profile_avatar(user_id):
+    user = User.query.get_or_404(user_id)
+    if not user.profile_image:
+        return "", 404
+    try:
+        remote = drive_storage.download_response("account", user.profile_image)
+        response = Response(
+            remote.iter_content(chunk_size=64 * 1024),
+            content_type=remote.headers.get("Content-Type", "image/jpeg"),
+            direct_passthrough=True,
+        )
+        response.call_on_close(remote.close)
+        response.headers["Cache-Control"] = "public, max-age=300"
+        return response
+    except DriveStorageError:
+        return "", 404
+
 #=====================
 
 #INIT DATABASE
