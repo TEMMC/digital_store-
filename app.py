@@ -284,6 +284,10 @@ class Product(db.Model):
 
     file_path = db.Column(db.Text, nullable=False)
     image_path = db.Column(db.Text)
+    address = db.Column(db.Text)
+    discount_percent = db.Column(db.Integer, default=0, nullable=False)
+    original_price = db.Column(db.Numeric(12, 2))
+    is_physical = db.Column(db.Boolean, default=False, nullable=False)
 
     supabase_file = db.Column(db.String(500))
     supabase_image = db.Column(db.String(500))
@@ -298,6 +302,16 @@ class Product(db.Model):
     approved = db.Column(db.Integer, default=1)
 
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+
+class SellerTrust(db.Model):
+    __tablename__ = "seller_trust"
+    __table_args__ = (db.UniqueConstraint("seller_id", "voter_id", name="seller_trust_one_vote"),
+                      db.CheckConstraint("seller_id <> voter_id", name="seller_trust_no_self"))
+    id = db.Column(db.BigInteger, primary_key=True)
+    seller_id = db.Column(db.Integer, db.ForeignKey("user.id", ondelete="CASCADE"), nullable=False, index=True)
+    voter_id = db.Column(db.Integer, db.ForeignKey("user.id", ondelete="CASCADE"), nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
 
 class News(db.Model):
@@ -396,13 +410,19 @@ def home():
         )
 
     products = products.all()
+    seller_trust = {}
+    for username in {p.seller for p in products}:
+        seller_user = User.query.filter_by(username=username).first()
+        if seller_user:
+            seller_trust[username] = SellerTrust.query.filter_by(seller_id=seller_user.id).count()
 
     categories = DEFAULT_CATEGORIES
 
     return render_template(
         "index.html",
         products=products,
-        categories=categories
+        categories=categories,
+        seller_trust=seller_trust
     )
 
 #=====================
@@ -628,7 +648,8 @@ def add():
         file_url = request.form.get("file_url", "").strip()
         image_url = request.form.get("image_url", "").strip()
 
-        if (not uploaded_file or not uploaded_file.filename) and not file_url:
+        is_physical = request.form.get("is_physical") == "on"
+        if not is_physical and (not uploaded_file or not uploaded_file.filename) and not file_url:
             flash("Choose a product file or provide an existing download URL.")
             return redirect("/add")
         try:
@@ -658,11 +679,15 @@ def add():
                 is_free=1 if is_free else 0,
                 category=request.form.get("category"),
                 seller=session["user"],
-                file_path=file_url,
+                file_path=(file_url or "physical:"),
                 image_path=image_url,
+                address=request.form.get("address", "").strip(),
+                is_physical=is_physical,
             )
             if not product.name:
                 raise ValueError("Product name is required.")
+            if is_physical and not product.address:
+                raise ValueError("Add the physical product pickup or shop address.")
             db.session.add(product)
             db.session.commit()
             flash("Product added successfully.")
@@ -683,6 +708,79 @@ def add():
             return redirect("/add")
 
     return render_template("add.html")
+
+@app.route("/edit/<int:product_id>", methods=["GET", "POST"])
+def edit_product(product_id):
+    if "user" not in session:
+        return redirect("/login")
+    product = Product.query.get_or_404(product_id)
+    if product.seller != session["user"]:
+        return "Not allowed", 403
+    if request.method == "POST":
+        try:
+            price = float(request.form.get("price", "0") or 0)
+            discount = int(request.form.get("discount_percent", "0") or 0)
+            if price < 0 or discount < 0 or discount > 95:
+                raise ValueError
+            product.name = request.form.get("name", "").strip()
+            if not product.name:
+                raise ValueError
+            product.description = request.form.get("description", "")
+            product.category = request.form.get("category", "")
+            product.is_physical = request.form.get("is_physical") == "on"
+            product.address = request.form.get("address", "").strip()
+            if product.is_physical and not product.address:
+                raise ValueError("A physical product needs an address.")
+            product.is_free = request.form.get("is_free") == "on"
+            product.price = 0 if product.is_free else price * (1 - discount / 100)
+            product.original_price = None if product.is_free or discount == 0 else price
+            product.discount_percent = 0 if product.is_free else discount
+            uploaded_image = request.files.get("product_image")
+            if uploaded_image and uploaded_image.filename:
+                stored = drive_storage.upload("products", uploaded_image, "MTDS product image")
+                product.image_path = "/drive-file/" + stored["id"]
+            uploaded_file = request.files.get("product_file")
+            if uploaded_file and uploaded_file.filename:
+                stored = drive_storage.upload("products", uploaded_file, "MTDS product download")
+                product.file_path = "gdrive:" + stored["id"]
+            db.session.commit()
+            flash("Product updated.")
+            return redirect("/dashboard")
+        except (ValueError, DriveStorageError) as exc:
+            db.session.rollback()
+            flash(str(exc) or "Could not update product.")
+    return render_template("edit.html", product=product)
+
+@app.route("/trust/<int:seller_id>", methods=["POST"])
+def trust_seller(seller_id):
+    if "user_id" not in session:
+        return redirect("/login")
+    seller = User.query.get_or_404(seller_id)
+    if seller.id == session["user_id"]:
+        flash("You cannot award trust to your own account.")
+        return redirect(request.referrer or "/")
+    if seller.role != "seller":
+        flash("Trust is available for creator/seller accounts.")
+        return redirect(request.referrer or "/")
+    vote = SellerTrust(seller_id=seller.id, voter_id=session["user_id"])
+    try:
+        db.session.add(vote)
+        db.session.commit()
+        flash("Trust awarded: +1.")
+    except Exception:
+        db.session.rollback()
+        flash("You have already trusted this seller.")
+    return redirect(request.referrer or "/")
+
+@app.route("/seller/<username>")
+def seller_profile(username):
+    seller = User.query.filter_by(username=username, role="seller").first_or_404()
+    trust_count = SellerTrust.query.filter_by(seller_id=seller.id).count()
+    already_trusted = bool(session.get("user_id") and SellerTrust.query.filter_by(
+        seller_id=seller.id, voter_id=session["user_id"]).first())
+    products = Product.query.filter_by(seller=username, approved=1).all()
+    return render_template("seller.html", seller=seller, trust_count=trust_count,
+                           already_trusted=already_trusted, products=products)
 
 # =====================
 # VIEW SINGLE PRODUCT
