@@ -16,7 +16,7 @@
 <section class="profile-wrap">
   <div class="profile-head">
     {% if profile_user.profile_image %}
-      <img class="avatar" src="/profile-image/{{ profile_user.profile_image.split(':', 1)[1] }}" alt="Profile picture">
+      <img class="avatar" src="/avatar/{{ profile_user.id }}" alt="Profile picture">
     {% else %}
       <div class="avatar avatar-empty">👤</div>
     {% endif %}
@@ -34,7 +34,7 @@
   </form>
   {% if profile_user.profile_image %}
   <form method="POST" onsubmit="return confirm('Remove your profile picture?')">
-    <input type="hidden" name="action" value="remove_photo">
+    <input type="hidden" name="remove_profile_image" value="on">
     <div class="profile-actions"><button class="remove" type="submit">Remove picture</button></div>
   </form>
   {% endif %}
