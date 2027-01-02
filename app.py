@@ -793,6 +793,92 @@ def seller_profile(username):
     return render_template("seller.html", seller=seller, trust_count=trust_count,
                            already_trusted=already_trusted, products=products)
 
+
+# =====================
+# ACCOUNT PROFILE
+# =====================
+@app.route("/profile", methods=["GET", "POST"])
+def profile():
+    if "user_id" not in session:
+        return redirect("/login")
+    user = User.query.get_or_404(session["user_id"])
+    if request.method == "POST":
+        action = request.form.get("action", "save")
+        if action == "remove_photo":
+            old_photo = user.profile_image
+            user.profile_image = None
+            db.session.commit()
+            if old_photo and old_photo.startswith("gdrive:"):
+                try:
+                    drive_storage.delete("account", old_photo.split(":", 1)[1])
+                except DriveStorageError:
+                    app.logger.warning("Could not remove old profile image from Drive.")
+            flash("Profile picture removed.")
+            return redirect("/profile")
+        user.bio = request.form.get("bio", "").strip()[:1000]
+        user.country = request.form.get("country", "").strip()[:100]
+        photo = request.files.get("profile_image")
+        if photo and photo.filename:
+            allowed = {"png", "jpg", "jpeg", "webp"}
+            extension = photo.filename.rsplit(".", 1)[-1].lower() if "." in photo.filename else ""
+            if extension not in allowed or not (photo.content_type or "").lower().startswith("image/"):
+                flash("Choose a PNG, JPG or WebP image.")
+                return redirect("/profile")
+            try:
+                photo.stream.seek(0, 2)
+                size = photo.stream.tell()
+                photo.stream.seek(0)
+                if size > 5 * 1024 * 1024:
+                    flash("Profile pictures must be 5 MB or smaller.")
+                    return redirect("/profile")
+                stored = drive_storage.upload("account", photo, "MTDS user profile picture")
+                old_photo = user.profile_image
+                user.profile_image = "gdrive:" + stored["id"]
+                db.session.commit()
+                if old_photo and old_photo.startswith("gdrive:"):
+                    try:
+                        drive_storage.delete("account", old_photo.split(":", 1)[1])
+                    except DriveStorageError:
+                        app.logger.warning("Could not remove replaced profile image from Drive.")
+            except DriveStorageError:
+                db.session.rollback()
+                flash("Profile picture upload failed. Check the account Google Drive connection.")
+                return redirect("/profile")
+        else:
+            db.session.commit()
+        flash("Profile updated.")
+        return redirect("/profile")
+    return render_template("profile.html", profile_user=user)
+
+
+@app.route("/profile-image/<file_id>")
+def profile_image(file_id):
+    reference = "gdrive:" + file_id
+    if not User.query.filter_by(profile_image=reference).first():
+        return "Not found", 404
+    try:
+        remote = drive_storage.download_response("account", file_id)
+        response = Response(
+            remote.iter_content(chunk_size=64 * 1024),
+            content_type=remote.headers.get("Content-Type", "image/jpeg"),
+            direct_passthrough=True,
+        )
+        response.call_on_close(remote.close)
+        return response
+    except DriveStorageError:
+        return "Profile picture temporarily unavailable.", 503
+
+
+@app.route("/dashboard")
+def dashboard():
+    if "user" not in session:
+        return redirect("/login")
+    if session.get("role") != "seller":
+        return "Creator dashboard is for seller accounts.", 403
+    products = Product.query.filter_by(seller=session["user"]).order_by(Product.created_at.desc()).all()
+    return render_template("dashboard.html", products=products)
+
+
 # =====================
 # VIEW SINGLE PRODUCT
 # =====================
