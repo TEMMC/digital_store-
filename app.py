@@ -277,6 +277,9 @@ class Product(db.Model):
     name = db.Column(db.String(200), nullable=False)
     description = db.Column(db.Text)
     price = db.Column(db.Numeric(12, 2), default=0)
+    original_price = db.Column(db.Numeric(12, 2), default=0)
+    discount_percent = db.Column(db.Integer, default=0)
+    location_address = db.Column(db.String(500))
     is_free = db.Column(db.Integer, default=0)
 
     category = db.Column(db.String(100))
@@ -298,6 +301,14 @@ class Product(db.Model):
     approved = db.Column(db.Integer, default=1)
 
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+
+class SellerTrust(db.Model):
+    __table_args__ = (db.UniqueConstraint("seller_id", "endorser_id", name="seller_trust_one_per_account"),)
+    id = db.Column(db.Integer, primary_key=True)
+    seller_id = db.Column(db.Integer, db.ForeignKey("user.id", ondelete="CASCADE"), nullable=False, index=True)
+    endorser_id = db.Column(db.Integer, db.ForeignKey("user.id", ondelete="CASCADE"), nullable=False, index=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
 
 class News(db.Model):
@@ -395,14 +406,11 @@ def home():
             Product.name.contains(search)
         )
 
-    products = products.all()
-
-    categories = DEFAULT_CATEGORIES
+    products = products.all()\n\n    seller_profile = User.query.filter_by(username=session.get("user")).first() if session.get("user") else None\n    creator_products = Product.query.filter_by(seller=session.get("user")).order_by(Product.created_at.desc()).all() if session.get("role") == "seller" else []\n    categories = DEFAULT_CATEGORIES
 
     return render_template(
         "index.html",
-        products=products,
-        categories=categories
+        products=products,\n        categories=categories,\n        creator_products=creator_products,\n        seller_profile=seller_profile
     )
 
 #=====================
@@ -628,9 +636,7 @@ def add():
         file_url = request.form.get("file_url", "").strip()
         image_url = request.form.get("image_url", "").strip()
 
-        if (not uploaded_file or not uploaded_file.filename) and not file_url:
-            flash("Choose a product file or provide an existing download URL.")
-            return redirect("/add")
+        physical = request.form.get("physical_product") == "on"\n        if not physical and (not uploaded_file or not uploaded_file.filename) and not file_url:\n            flash("Choose a digital product file, or mark this as a physical product.")\n            return redirect("/add")
         try:
             price = float(request.form.get("price", 0) or 0)
             if price < 0:
@@ -639,11 +645,19 @@ def add():
             flash("Invalid price")
             return redirect("/add")
         price = 0 if is_free else price
+        try:
+            discount = int(request.form.get("discount_percent", 0) or 0)
+            if discount < 0 or discount > 95:
+                raise ValueError
+        except ValueError:
+            flash("Discount must be between 0 and 95 percent.")
+            return redirect("/add")
+        original_price = price
+        sale_price = round(price * (100 - discount) / 100, 2) if discount else price
 
         uploaded_ids = []
         try:
-            if uploaded_file and uploaded_file.filename:
-                stored = drive_storage.upload("products", uploaded_file, "MTDS product download")
+            if uploaded_file and uploaded_file.filename:\n                stored = drive_storage.upload("products", uploaded_file, "MTDS product download")
                 uploaded_ids.append(stored["id"])
                 file_url = "gdrive:" + stored["id"]
             if uploaded_image and uploaded_image.filename:
@@ -651,15 +665,11 @@ def add():
                 uploaded_ids.append(stored_image["id"])
                 image_url = "/drive-file/" + stored_image["id"]
 
-            product = Product(
-                name=request.form.get("name", "").strip(),
-                description=request.form.get("description", ""),
-                price=price,
+            product = Product(\n                name=request.form.get("name", "").strip(),\n                description=request.form.get("description", ""),\n                price=sale_price,\n                original_price=original_price,\n                discount_percent=discount,\n                location_address=request.form.get("location_address", "").strip(),
                 is_free=1 if is_free else 0,
                 category=request.form.get("category"),
                 seller=session["user"],
-                file_path=file_url,
-                image_path=image_url,
+                file_path=file_url or "physical:listing",\n                image_path=image_url,
             )
             if not product.name:
                 raise ValueError("Product name is required.")
@@ -684,6 +694,61 @@ def add():
 
     return render_template("add.html")
 
+@app.route("/creator")
+def creator():
+    if "user" not in session:
+        return redirect("/login")
+    if session.get("role") != "seller":
+        return redirect("/")
+    creator_products = Product.query.filter_by(seller=session["user"]).order_by(Product.created_at.desc()).all()
+    return render_template("creator.html", creator_products=creator_products)
+
+
+@app.route("/product/<int:product_id>/discount", methods=["POST"])
+def update_product_discount(product_id):
+    if "user" not in session:
+        return redirect("/login")
+    product = Product.query.get_or_404(product_id)
+    if product.seller != session["user"]:
+        return "Not allowed", 403
+    try:
+        percent = int(request.form.get("discount_percent", "0"))
+        if percent < 0 or percent > 95:
+            raise ValueError
+        base = float(product.original_price or product.price or 0)
+        if not product.discount_percent:
+            base = float(product.price or 0)
+        product.original_price = base
+        product.discount_percent = percent
+        product.price = round(base * (100 - percent) / 100, 2)
+        db.session.commit()
+        flash("Discount updated.")
+    except ValueError:
+        db.session.rollback()
+        flash("Enter a discount from 0 to 95 percent.")
+    return redirect(request.referrer or "/")
+
+
+@app.route("/seller/<int:seller_id>/trust", methods=["POST"])
+def trust_seller(seller_id):
+    if "user_id" not in session:
+        return redirect("/login")
+    if int(session["user_id"]) == seller_id:
+        flash("You cannot endorse your own seller account.")
+        return redirect(request.referrer or "/")
+    seller = User.query.get_or_404(seller_id)
+    if seller.role != "seller":
+        return "Seller not found", 404
+    existing = SellerTrust.query.filter_by(seller_id=seller_id, endorser_id=session["user_id"]).first()
+    if existing:
+        flash("You have already given this seller your trust.")
+    else:
+        db.session.add(SellerTrust(seller_id=seller_id, endorser_id=session["user_id"]))
+        db.session.commit()
+        flash("Trust endorsement added.")
+    return redirect(request.referrer or "/")
+
+
 # =====================
 # VIEW SINGLE PRODUCT
 # =====================
@@ -699,7 +764,7 @@ def product(product_id):
     product.views = (product.views or 0) + 1
     db.session.commit()
 
-    return render_template("product.html", product=product)
+    seller_user = User.query.filter_by(username=product.seller).first()\n    trust_count = SellerTrust.query.filter_by(seller_id=seller_user.id).count() if seller_user else 0\n    already_trusted = bool(seller_user and session.get("user_id") and SellerTrust.query.filter_by(seller_id=seller_user.id, endorser_id=session["user_id"]).first())\n    return render_template("product.html", product=product, seller_user=seller_user, trust_count=trust_count, already_trusted=already_trusted)
 
 # =====================
 # DOWNLOAD PRODUCT
@@ -790,8 +855,7 @@ def delete(product_id):
 
 #=====================
 
-with app.app_context():
-       db.create_all()
+with app.app_context():\n       db.create_all()\n       # Additive compatibility migration for existing PostgreSQL installations.\n       from sqlalchemy import inspect, text\n       columns = {c["name"] for c in inspect(db.engine).get_columns("product")}\n       for name, ddl in {\n           "original_price": "NUMERIC(12, 2) DEFAULT 0",\n           "discount_percent": "INTEGER DEFAULT 0",\n           "location_address": "VARCHAR(500)",\n       }.items():\n           if name not in columns:\n               db.session.execute(text(f"ALTER TABLE product ADD COLUMN {name} {ddl}"))\n       db.session.commit()
 
 # =====================
 # DEBUG ROUTES
